@@ -166,16 +166,22 @@
       renderDebugPanel();
       showFormStatus("Stored chart history cleared.", "success");
     });
-    elements.clearSavedNodesButton.addEventListener("click", function () {
-      state.savedNodes = [];
-      writeStorage(STORAGE_KEYS.savedNodes, state.savedNodes);
-      renderSavedNodes();
-      renderDebugPanel();
-      showFormStatus("Saved nodes cleared.", "success");
-    });
-    elements.savedNodesList.addEventListener("click", handleSavedNodeListClick);
+    if (elements.clearSavedNodesButton) {
+      elements.clearSavedNodesButton.addEventListener("click", function () {
+        state.savedNodes = [];
+        writeStorage(STORAGE_KEYS.savedNodes, state.savedNodes);
+        renderSavedNodes();
+        renderDebugPanel();
+        showFormStatus("Saved nodes cleared.", "success");
+      });
+    }
+    if (elements.savedNodesList) {
+      elements.savedNodesList.addEventListener("click", handleSavedNodeListClick);
+    }
     elements.sidebarToggle.addEventListener("click", openSidebar);
-    elements.sidebarClose.addEventListener("click", closeSidebar);
+    if (elements.sidebarClose) {
+      elements.sidebarClose.addEventListener("click", closeSidebar);
+    }
     elements.sidebarOverlay.addEventListener("click", closeSidebar);
     elements.navLinks.forEach(function (link) { link.addEventListener("click", function () { setActiveNavLink(link.getAttribute("href") || "#overview"); closeSidebar(); }); });
     document.addEventListener("visibilitychange", function () { document.hidden ? clearAutoRefreshTimer() : scheduleAutoRefresh(); });
@@ -607,10 +613,15 @@
     elements.debugLastError.textContent = state.lastError || "None";
     elements.debugAutoRefresh.textContent = state.preferences.autoRefresh ? "Enabled (" + activeInterval + "s)" : "Disabled";
     elements.debugSavedCount.textContent = String(state.savedNodes.length);
-    elements.savedNodeCount.textContent = String(state.savedNodes.length);
+    if (elements.savedNodeCount) {
+      elements.savedNodeCount.textContent = String(state.savedNodes.length);
+    }
   }
 
   function renderSavedNodes() {
+    if (!elements.savedNodesList || !elements.savedNodesEmpty || !elements.savedNodeCount) {
+      return;
+    }
     const nodes = state.savedNodes.slice().sort(function (left, right) { return right.savedAt - left.savedAt; });
     elements.savedNodeCount.textContent = String(nodes.length);
     if (!nodes.length) {
