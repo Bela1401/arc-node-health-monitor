@@ -1,0 +1,19 @@
+[Unit]
+Description=Arc node Telegram checker bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/arc
+ExecStart=/opt/arc/.venv/bin/python -m arc_health.telegram_bot --bot-token-file /etc/arc-health-bot/telegram-bot-token --state-dir /var/lib/arc-health/telegram-bot --clear-webhook-on-start
+User=root
+Group=root
+Restart=on-failure
+RestartSec=5
+Nice=5
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+{
+  "node_name": "arc-node-1",
+  "network": "arc-testnet",
+  "rpc_url": "http://127.0.0.1:8545",
+  "expected_chain_id": 5042002,
+  "execution_metrics_url": "http://127.0.0.1:9001/metrics",
+  "consensus_metrics_url": "http://127.0.0.1:29000/metrics",
+  "timeout_seconds": 5,
+  "stall_threshold_seconds": 180,
+  "high_latency_ms": 1500,
+  "state_file": ".state/arc-node-health-state.json",
+  "log_checks": [
+    {
+      "name": "engine_auth_errors",
+      "path": "/var/log/arc/execution.log",
+      "pattern": "JWT|Unauthorized",
+      "tail_lines": 3000,
+      "ignore_case": true
+    }
+  ]
+}

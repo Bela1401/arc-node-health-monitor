@@ -1,0 +1,18 @@
+[Unit]
+Description=Arc node public checker web UI
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/arc
+ExecStart=/opt/arc/.venv/bin/python -m arc_health.web --host 127.0.0.1 --port 8080 --state-dir /var/lib/arc-health/web-state
+User=root
+Group=root
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

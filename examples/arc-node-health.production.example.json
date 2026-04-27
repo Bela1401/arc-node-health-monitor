@@ -1,0 +1,29 @@
+{
+  "node_name": "arc-node-prod-1",
+  "network": "arc-testnet",
+  "rpc_url": "http://127.0.0.1:8545",
+  "expected_chain_id": 5042002,
+  "execution_metrics_url": null,
+  "consensus_metrics_url": null,
+  "timeout_seconds": 5,
+  "stall_threshold_seconds": 180,
+  "high_latency_ms": 1500,
+  "state_file": "/var/lib/arc-health/state.json",
+  "metrics_output": "/var/lib/node_exporter/textfile_collector/arc-node-health.prom",
+  "log_checks": [
+    {
+      "name": "execution_errors",
+      "path": "/var/log/arc/execution.log",
+      "pattern": "error|panic|failed",
+      "tail_lines": 3000,
+      "ignore_case": true
+    },
+    {
+      "name": "consensus_errors",
+      "path": "/var/log/arc/consensus.log",
+      "pattern": "error|panic|failed",
+      "tail_lines": 3000,
+      "ignore_case": true
+    }
+  ]
+}

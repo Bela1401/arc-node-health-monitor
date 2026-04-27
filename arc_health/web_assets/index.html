@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arc Node Public Checker Dashboard</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-top">
+          <div class="brand-mark">A</div>
+          <div class="brand-copy">
+            <span class="brand-eyebrow">Arc operator UI</span>
+            <strong>Node Checker</strong>
+          </div>
+          <button id="sidebar-close" class="icon-button sidebar-close" type="button" aria-label="Close sidebar">
+            &times;
+          </button>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Dashboard sections">
+          <a href="#overview" class="nav-link is-active">Overview</a>
+          <a href="#rpc" class="nav-link">RPC</a>
+          <a href="#metrics" class="nav-link">Metrics</a>
+          <a href="#logs" class="nav-link">Logs</a>
+          <a href="#alerts" class="nav-link">Alerts</a>
+          <a href="#settings" class="nav-link">Settings</a>
+        </nav>
+
+        <section class="sidebar-card">
+          <div class="card-heading">
+            <div>
+              <p class="section-label">Saved nodes</p>
+              <h2>Quick load</h2>
+            </div>
+            <span id="saved-node-count" class="soft-badge">0</span>
+          </div>
+          <div id="saved-nodes-list" class="saved-nodes-list"></div>
+          <p id="saved-nodes-empty" class="sidebar-note">No saved nodes yet. Save one from the control panel.</p>
+        </section>
+
+        <section class="sidebar-card">
+          <div class="card-heading">
+            <div>
+              <p class="section-label">Security notice</p>
+              <h2>Public checker scope</h2>
+            </div>
+          </div>
+          <p class="sidebar-note">
+            Public mode can only see internet-reachable endpoints. Self-host mode can map a known public IP or hostname
+            back to local node endpoints on this same server without exposing RPC or metrics publicly.
+          </p>
+        </section>
+      </aside>
+
+      <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+      <div class="app-main">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button id="sidebar-toggle" class="icon-button sidebar-toggle" type="button" aria-label="Open sidebar">
+              &#9776;
+            </button>
+            <div>
+              <p class="section-label">Arc node health monitor</p>
+              <h1>Public checker dashboard</h1>
+              <div class="topbar-meta">
+                <span id="header-target" class="meta-chip">No target selected</span>
+                <span id="header-network" class="meta-chip">Arc Testnet</span>
+                <span id="header-last-checked" class="meta-chip">Last checked: never</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="topbar-right">
+            <button id="header-refresh-button" class="secondary-button" type="button">Refresh now</button>
+            <span id="header-overall-badge" class="status-badge status-unknown">Idle</span>
+          </div>
+        </header>
+
+        <div id="status-strip" class="status-strip" aria-live="polite"></div>
+
+        <div id="kpi-grid" class="kpi-grid"></div>
+
+        <main class="dashboard-content">
+          <section id="overview" class="dashboard-section">
+            <div class="section-header">
+              <div>
+                <p class="section-label">Control panel</p>
+                <h2>Target node and live monitoring</h2>
+              </div>
+            </div>
+
+            <div class="control-layout">
+              <section class="panel control-panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Target node</p>
+                    <h3>Run a check</h3>
+                  </div>
+                  <span class="soft-badge" id="control-probe-mode">Public mode</span>
+                </div>
+
+                <form id="health-form" class="control-form">
+                  <div class="form-grid">
+                    <label class="field field-span-2">
+                      <span>Public IP or hostname</span>
+                      <input id="host" name="host" type="text" placeholder="203.0.113.24 or node.example.com" required />
+                    </label>
+
+                    <label class="field">
+                      <span>Network label</span>
+                      <input id="network" name="network" type="text" value="arc-testnet" />
+                    </label>
+
+                    <label class="field">
+                      <span>Expected chain ID</span>
+                      <input id="expected_chain_id" name="expected_chain_id" type="number" value="5042002" />
+                    </label>
+
+                    <label class="field">
+                      <span>RPC port</span>
+                      <input id="rpc_port" name="rpc_port" type="number" value="8545" />
+                    </label>
+
+                    <label class="field">
+                      <span>Execution metrics port</span>
+                      <input id="execution_metrics_port" name="execution_metrics_port" type="number" value="9001" />
+                    </label>
+
+                    <label class="field">
+                      <span>Consensus metrics port</span>
+                      <input id="consensus_metrics_port" name="consensus_metrics_port" type="number" value="29000" />
+                    </label>
+
+                    <label class="field">
+                      <span>Timeout (seconds)</span>
+                      <input id="timeout_seconds" name="timeout_seconds" type="number" min="1" max="15" step="0.5" value="5" />
+                    </label>
+                  </div>
+
+                  <div class="toolbar-grid">
+                    <div class="toolbar-card">
+                      <span class="toolbar-label">Auto-refresh</span>
+                      <label class="toggle">
+                        <input id="auto-refresh-toggle" type="checkbox" />
+                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                      </label>
+                    </div>
+
+                    <div class="toolbar-card">
+                      <label class="field inline-field">
+                        <span>Refresh interval</span>
+                        <select id="refresh-interval">
+                          <option value="10">10s</option>
+                          <option value="30" selected>30s</option>
+                          <option value="60">60s</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="toolbar-card">
+                      <span class="toolbar-label">Last checked</span>
+                      <strong id="last-checked-inline">Never</strong>
+                    </div>
+                  </div>
+
+                  <div class="form-actions">
+                    <button id="submit-button" class="primary-button" type="submit">Check node</button>
+                    <button id="save-node-button" class="secondary-button" type="button">Save node</button>
+                    <span id="form-status" class="form-status" aria-live="polite"></span>
+                  </div>
+                </form>
+              </section>
+
+              <section class="panel incident-panel" id="alerts">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Diagnostics</p>
+                    <h3>Operator incident card</h3>
+                  </div>
+                  <span id="diagnostic-severity-badge" class="status-badge status-unknown">Unknown</span>
+                </div>
+
+                <div id="diagnostic-empty" class="empty-panel">
+                  Run a node check to generate probable cause, severity, affected service, and suggested next steps.
+                </div>
+
+                <div id="diagnostic-panel" class="diagnostic-grid hidden">
+                  <div class="diagnostic-main">
+                    <span class="mini-label">Summary</span>
+                    <h4 id="diagnostic-summary">-</h4>
+                    <p id="diagnostic-description" class="muted-copy">-</p>
+                  </div>
+
+                  <div class="diagnostic-meta-grid">
+                    <div class="diagnostic-meta-card">
+                      <span class="mini-label">Probable cause</span>
+                      <strong id="diagnostic-cause">-</strong>
+                    </div>
+                    <div class="diagnostic-meta-card">
+                      <span class="mini-label">Affected service</span>
+                      <strong id="diagnostic-service">-</strong>
+                    </div>
+                    <div class="diagnostic-meta-card">
+                      <span class="mini-label">Suggested fix</span>
+                      <strong id="diagnostic-fix">-</strong>
+                    </div>
+                    <div class="diagnostic-meta-card">
+                      <span class="mini-label">Probe mode</span>
+                      <strong id="diagnostic-probe-mode">-</strong>
+                    </div>
+                  </div>
+
+                  <div id="diagnostic-banner" class="diagnostic-banner hidden"></div>
+                </div>
+              </section>
+            </div>
+
+            <div class="chart-grid">
+              <section class="panel chart-panel" id="rpc">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">RPC</p>
+                    <h3>Latency over time</h3>
+                  </div>
+                  <span id="rpc-chart-trend" class="soft-badge">Waiting for data</span>
+                </div>
+                <div id="rpc-latency-chart" class="chart-surface"></div>
+              </section>
+
+              <section class="panel chart-panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Chain</p>
+                    <h3>Block height progression</h3>
+                  </div>
+                  <span id="block-chart-trend" class="soft-badge">Waiting for data</span>
+                </div>
+                <div id="block-height-chart" class="chart-surface"></div>
+              </section>
+
+              <section class="panel chart-panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Services</p>
+                    <h3>Health ring</h3>
+                  </div>
+                  <span id="service-ring-trend" class="soft-badge">Waiting for data</span>
+                </div>
+                <div id="service-health-ring" class="chart-surface chart-center"></div>
+              </section>
+
+              <section class="panel chart-panel" id="metrics">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Metrics</p>
+                    <h3>Availability history</h3>
+                  </div>
+                  <span id="metrics-bar-trend" class="soft-badge">Waiting for data</span>
+                </div>
+                <div id="metrics-availability-chart" class="chart-surface"></div>
+              </section>
+            </div>
+          </section>
+
+          <section class="dashboard-section">
+            <div class="section-header">
+              <div>
+                <p class="section-label">Endpoint detail</p>
+                <h2>Metrics and service reachability</h2>
+              </div>
+            </div>
+
+            <div class="detail-layout">
+              <section class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Metrics</p>
+                    <h3>Endpoint table</h3>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Component</th>
+                        <th>Status</th>
+                        <th>HTTP</th>
+                        <th>Latency</th>
+                        <th>Samples</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody id="metrics-table-body"></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Target</p>
+                    <h3>Resolved endpoints</h3>
+                  </div>
+                </div>
+                <dl class="detail-list detail-list-wide">
+                  <div><dt>Submitted host</dt><dd id="target-display-host">-</dd></div>
+                  <div><dt>Resolved IP</dt><dd id="target-resolved-host">-</dd></div>
+                  <div><dt>Probe mode</dt><dd id="target-probe-mode">-</dd></div>
+                  <div><dt>RPC URL</dt><dd id="target-rpc-url">-</dd></div>
+                  <div><dt>Execution metrics</dt><dd id="target-execution-url">-</dd></div>
+                  <div><dt>Consensus metrics</dt><dd id="target-consensus-url">-</dd></div>
+                </dl>
+              </section>
+            </div>
+          </section>
+
+          <section id="logs" class="dashboard-section">
+            <div class="section-header">
+              <div>
+                <p class="section-label">Inspector</p>
+                <h2>Summary, raw JSON, and debug</h2>
+              </div>
+              <div class="section-actions">
+                <button id="toggle-data-panel" class="secondary-button" type="button">Collapse</button>
+                <button id="copy-raw-json" class="secondary-button" type="button">Copy JSON</button>
+              </div>
+            </div>
+
+            <section class="panel" id="data-panel">
+              <div class="tabs" role="tablist" aria-label="Data views">
+                <button class="tab-button is-active" data-tab="summary" type="button">Summary</button>
+                <button class="tab-button" data-tab="raw" type="button">Raw JSON</button>
+                <button class="tab-button" data-tab="debug" type="button">Debug</button>
+              </div>
+
+              <div class="tab-panels">
+                <div class="tab-panel is-active" data-panel="summary">
+                  <div class="summary-grid">
+                    <div class="summary-card">
+                      <span class="mini-label">Summary</span>
+                      <p id="summary-message" class="summary-copy">Run a check to see a compact operator summary.</p>
+                    </div>
+                    <div class="summary-card">
+                      <span class="mini-label">Active notes</span>
+                      <ul id="notes-list" class="notes-list">
+                        <li>No warnings or critical notes yet.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tab-panel" data-panel="raw">
+                  <pre id="raw-json-output" class="code-block"></pre>
+                </div>
+
+                <div class="tab-panel" data-panel="debug">
+                  <div class="debug-grid">
+                    <div class="summary-card">
+                      <span class="mini-label">History depth</span>
+                      <strong id="debug-history-depth">0 checks</strong>
+                    </div>
+                    <div class="summary-card">
+                      <span class="mini-label">Last error</span>
+                      <strong id="debug-last-error">None</strong>
+                    </div>
+                    <div class="summary-card">
+                      <span class="mini-label">Auto-refresh</span>
+                      <strong id="debug-auto-refresh">Disabled</strong>
+                    </div>
+                    <div class="summary-card">
+                      <span class="mini-label">Saved nodes</span>
+                      <strong id="debug-saved-count">0</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <section id="settings" class="dashboard-section">
+            <div class="section-header">
+              <div>
+                <p class="section-label">Settings</p>
+                <h2>Operator preferences and maintenance</h2>
+              </div>
+            </div>
+
+            <div class="detail-layout">
+              <section class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Storage</p>
+                    <h3>Browser state</h3>
+                  </div>
+                </div>
+                <p class="muted-copy">
+                  This dashboard stores recent history and saved nodes in browser localStorage so the charts can keep
+                  updating across checks without changing the backend API.
+                </p>
+                <div class="settings-actions">
+                  <button id="clear-history-button" class="secondary-button" type="button">Clear history</button>
+                  <button id="clear-saved-nodes-button" class="secondary-button" type="button">Clear saved nodes</button>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="card-heading">
+                  <div>
+                    <p class="section-label">Scope</p>
+                    <h3>Shared site expectations</h3>
+                  </div>
+                </div>
+                <p class="muted-copy">
+                  A shared public site can only show full health for other operators if they expose at least a public
+                  Arc RPC endpoint. Metrics ports remain optional and can be left blank when not reachable from the
+                  internet.
+                </p>
+              </section>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arc-node-health-monitor"
+version = "0.1.0"
+description = "Arc node health monitor CLI with Prometheus/Grafana starter observability assets."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+  { name = "Codex" }
+]
+dependencies = []
+
+[project.scripts]
+arc-health = "arc_health.cli:main"
+arc-health-web = "arc_health.web:main"
+arc-health-telegram-bot = "arc_health.telegram_bot:main"
+
+[tool.setuptools]
+packages = ["arc_health"]
+
+[tool.setuptools.package-data]
+arc_health = ["web_assets/*"]

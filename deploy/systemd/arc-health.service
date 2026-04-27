@@ -1,0 +1,21 @@
+[Unit]
+Description=Arc node health monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/arc-node-health
+ExecStart=/usr/bin/env python3 -m arc_health --config /etc/arc/arc-node-health.json --format text --write-json /var/lib/arc-health/latest.json --write-discord /var/lib/arc-health/latest-discord.md --metrics-output /var/lib/node_exporter/textfile_collector/arc-node-health.prom
+
+# Replace the user/group below with the account that can read your Arc logs
+# and write to /var/lib/arc-health plus the node_exporter textfile collector directory.
+User=arc
+Group=arc
+
+Nice=5
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

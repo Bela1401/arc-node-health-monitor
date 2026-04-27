@@ -1,0 +1,82 @@
+groups:
+  - name: arc-node-health
+    rules:
+      - alert: ArcExecutionServiceDown
+        expr: arc_execution_service_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Execution service appears down on {{ $labels.node_name }}"
+          description: "The Arc health monitor could not confirm execution-layer liveness from RPC reachability or the execution metrics endpoint for at least 2 minutes."
+          action: "Check the execution client process, local RPC bind address, firewall rules, and any execution metrics endpoint configuration."
+
+      - alert: ArcConsensusServiceDown
+        expr: arc_consensus_service_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Consensus service appears down on {{ $labels.node_name }}"
+          description: "The Arc health monitor could not confirm consensus-layer liveness from the consensus metrics endpoint or recent chain progression for at least 2 minutes."
+          action: "Check the consensus client process, its connectivity to peers and the execution layer, and whether the node is still observing new finalized blocks."
+
+      - alert: ArcRpcEndpointUnreachable
+        expr: arc_health_check_configured{check="rpc"} == 1 and arc_health_check_success{check="rpc"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Arc RPC endpoint is unreachable on {{ $labels.node_name }}"
+          description: "The latest RPC health checks are failing, so the monitor cannot confirm block height or local execution RPC availability."
+          action: "Confirm the RPC process is listening, verify the configured URL, and review local process logs for bind or startup errors."
+
+      - alert: ArcMetricsEndpointUnavailable
+        expr: arc_metrics_endpoint_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.endpoint }} metrics endpoint is unavailable on {{ $labels.node_name }}"
+          description: "The configured metrics endpoint is failing HTTP reachability checks. This can reduce observability even if the service itself is still running."
+          action: "Confirm the metrics listener is enabled, check the configured port and path, and verify local firewall or reverse proxy settings."
+
+      - alert: ArcBlockHeightStalled
+        expr: arc_health_check_success{check="rpc"} == 1 and (time() - arc_block_last_progress_timestamp > 300)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Arc block height appears stalled on {{ $labels.node_name }}"
+          description: "The monitor has not observed a block height increase for more than 300 seconds. Adjust this threshold if your local monitor uses a different stall threshold."
+          action: "Compare against a trusted Arc RPC, check consensus connectivity, and confirm the node is not stuck behind a local execution or storage issue."
+
+      - alert: ArcRepeatedHealthCheckFailures
+        expr: increase(arc_health_check_failures_total[15m]) >= 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Repeated Arc health check failures for {{ $labels.check }} on {{ $labels.node_name }}"
+          description: "The selected health check has failed at least 3 times in the last 15 minutes."
+          action: "Review the latest JSON output and local service logs to confirm whether this is a transient network issue or an ongoing node problem."
+
+      - alert: ArcRpcLatencyHigh
+        expr: arc_health_check_success{check="rpc"} == 1 and avg_over_time(arc_rpc_latency_ms[10m]) > 1500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Arc RPC latency is elevated on {{ $labels.node_name }}"
+          description: "Average RPC latency has remained above 1500 ms for at least 10 minutes."
+          action: "Check local CPU, disk, and network saturation, then compare latency against another Arc RPC endpoint to isolate local versus network causes."
+
+      - alert: ArcNodeStateUnknownTooLong
+        expr: time() - arc_health_last_success_timestamp{check="overall"} > 600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Arc node state has been unknown for too long on {{ $labels.node_name }}"
+          description: "None of the primary health probes have succeeded for more than 10 minutes, so the monitor no longer has a trustworthy recent view of node state."
+          action: "Confirm the health monitor itself is still running, then investigate RPC and metrics endpoints together because this usually means broader local reachability issues."
