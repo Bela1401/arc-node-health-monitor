@@ -7,428 +7,233 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
-    <div class="app-shell">
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-top">
-          <div class="brand-mark">A</div>
-          <div class="brand-copy">
-            <span class="brand-eyebrow">Arc operator UI</span>
-            <strong>Public Checker</strong>
-          </div>
-        </div>
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand" href="/" aria-label="Arc Node Public Checker home">
+          <span class="brand-mark">A</span>
+          <span>
+            <strong>Arc Node Public Checker</strong>
+            <small>Check if your Arc node public endpoints are reachable.</small>
+          </span>
+        </a>
 
-        <nav class="sidebar-nav" aria-label="Dashboard sections">
-          <a href="#overview" class="nav-link is-active">Overview</a>
-          <a href="#rpc" class="nav-link">RPC</a>
-          <a href="#metrics" class="nav-link">Metrics</a>
-          <a href="#logs" class="nav-link">Logs</a>
-          <a href="#alerts" class="nav-link">Alerts</a>
-          <a href="#settings" class="nav-link">Settings</a>
+        <nav class="header-links" aria-label="Helpful links">
+          <a href="#guide">Exposure guide</a>
+          <a href="#advanced">Advanced</a>
         </nav>
+      </header>
 
-        <section class="sidebar-card">
-          <div class="card-heading">
-            <div>
-              <p class="section-label">Remote public check</p>
-              <h2>Checker scope</h2>
-            </div>
+      <main>
+        <section class="checker-card" aria-labelledby="checker-title">
+          <div class="checker-copy">
+            <p class="eyebrow">Public check</p>
+            <h1 id="checker-title">Check your Arc node</h1>
+            <p>
+              Enter your public node IP or hostname. We will test RPC, metrics, and basic health from this server.
+            </p>
           </div>
-          <p class="sidebar-note">
-            This checker tests public endpoints exposed by the submitted node IP or hostname. It never uses
-            localhost mapping unless an advanced local mode is explicitly enabled outside the public UI.
-          </p>
+
+          <form id="health-form" class="checker-form">
+            <label class="target-label" for="target">Public IP or hostname</label>
+            <div class="target-row">
+              <input id="target" name="target" type="text" placeholder="62.238.0.104 or node.example.com" autocomplete="off" />
+              <button id="submit-button" class="primary-button" type="submit">
+                <span class="button-label">Check node</span>
+                <span class="button-spinner" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <p class="helper-text">
+              We check ports <code>8545</code>, <code>9001</code>, and <code>29000</code>. Private/local endpoints will appear unreachable.
+            </p>
+
+            <div class="example-row" aria-label="Example targets">
+              <span>Examples</span>
+              <button class="chip-button" type="button" data-example="62.238.0.104">62.238.0.104</button>
+              <button class="chip-button" type="button" data-example="node.example.com">node.example.com</button>
+            </div>
+
+            <div id="saved-nodes-row" class="saved-nodes-row hidden" aria-label="Saved nodes">
+              <span>Saved nodes</span>
+              <div id="saved-nodes-list" class="saved-nodes-list"></div>
+            </div>
+
+            <div class="checker-toolbar">
+              <label class="toggle">
+                <input id="auto-refresh-toggle" type="checkbox" />
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span>Auto-refresh</span>
+              </label>
+
+              <label class="select-label">
+                <span>Every</span>
+                <select id="refresh-interval">
+                  <option value="10">10s</option>
+                  <option value="30" selected>30s</option>
+                  <option value="60">60s</option>
+                </select>
+              </label>
+
+              <span id="last-checked-inline" class="last-checked">Last checked: never</span>
+            </div>
+
+            <div id="form-status" class="form-status" aria-live="polite"></div>
+          </form>
         </section>
-      </aside>
 
-      <div id="sidebar-overlay" class="sidebar-overlay"></div>
+        <section id="error-panel" class="message-panel error-panel hidden" aria-live="polite">
+          <div class="message-icon">!</div>
+          <div>
+            <h2>Check failed</h2>
+            <p id="error-message">Something went wrong.</p>
+            <p class="muted">
+              Enter only a public IPv4, IPv6, or hostname. Do not include <code>http://</code>, ports, paths, or query strings.
+            </p>
+          </div>
+        </section>
 
-      <div class="app-main">
-        <header class="topbar">
-          <div class="topbar-left">
-            <button id="sidebar-toggle" class="icon-button sidebar-toggle" type="button" aria-label="Open sidebar">
-              &#9776;
-            </button>
+        <section id="result-section" class="result-section hidden" aria-live="polite">
+          <article id="result-summary" class="result-summary">
             <div>
-              <p class="section-label">Arc node health monitor</p>
-              <h1>Arc Node Public Checker</h1>
-              <p class="topbar-subtitle">
-                Enter your Arc node public IP or hostname to test RPC, metrics, and health remotely.
-              </p>
-              <div class="topbar-meta">
-                <span id="header-target" class="meta-chip">No target selected</span>
-                <span id="header-network" class="meta-chip">Arc Testnet</span>
-                <span id="header-last-checked" class="meta-chip">Last checked: never</span>
-              </div>
+              <p class="eyebrow">Latest result</p>
+              <h2 id="overall-title">Unknown</h2>
+              <p id="overall-summary">Run a check to see the result.</p>
+              <dl class="summary-meta">
+                <div>
+                  <dt>Target</dt>
+                  <dd id="summary-target">-</dd>
+                </div>
+                <div>
+                  <dt>Last checked</dt>
+                  <dd id="summary-time">-</dd>
+                </div>
+              </dl>
             </div>
-          </div>
+            <span id="overall-badge" class="status-badge status-unknown">Unknown</span>
+          </article>
 
-          <div class="topbar-right">
-            <button id="header-refresh-button" class="secondary-button" type="button">Refresh now</button>
-            <span id="header-overall-badge" class="status-badge status-unknown">Idle</span>
-          </div>
-        </header>
+          <div id="main-cards" class="main-cards"></div>
 
-        <div id="status-strip" class="status-strip" aria-live="polite"></div>
-
-        <div id="kpi-grid" class="kpi-grid"></div>
-
-        <main class="dashboard-content">
-          <section id="overview" class="dashboard-section">
-            <div class="section-header">
-              <div>
-                <p class="section-label">Control panel</p>
-                <h2>Target node and live monitoring</h2>
-              </div>
+          <section id="fix-panel" class="fix-panel">
+            <div class="section-heading">
+              <p class="eyebrow">Node diagnosis</p>
+              <h2 id="fix-title">How to fix</h2>
             </div>
-
-            <div class="control-layout">
-              <section class="panel control-panel">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Remote public check</p>
-                    <h3>Run a check</h3>
-                  </div>
-                  <span class="soft-badge" id="control-probe-mode">Remote public check</span>
-                </div>
-
-                <form id="health-form" class="control-form">
-                  <div class="mode-callout">
-                    <span class="mini-label">Remote mode notice</span>
-                    <p>
-                      Remote mode checks only publicly reachable endpoints. If your RPC or metrics ports are private,
-                      the checker may show them as unreachable even if your node is working locally.
-                    </p>
-                  </div>
-
-                  <div class="form-grid">
-                    <label class="field field-span-2">
-                      <span>Target public IP or hostname</span>
-                      <input id="target" name="target" type="text" placeholder="62.238.0.104 or node.example.com" />
-                    </label>
-
-                    <div class="field static-field">
-                      <span>Network label</span>
-                      <div class="static-field-value">Arc Testnet</div>
-                    </div>
-
-                    <div class="field static-field">
-                      <span>Checked ports</span>
-                      <div class="static-field-value">8545 / 9001 / 29000</div>
-                    </div>
-                  </div>
-
-                  <div class="toolbar-grid">
-                    <div class="toolbar-card">
-                      <span class="toolbar-label">Auto-refresh</span>
-                      <label class="toggle">
-                        <input id="auto-refresh-toggle" type="checkbox" />
-                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                      </label>
-                    </div>
-
-                    <div class="toolbar-card">
-                      <label class="field inline-field">
-                        <span>Refresh interval</span>
-                        <select id="refresh-interval">
-                          <option value="10">10s</option>
-                          <option value="30" selected>30s</option>
-                          <option value="60">60s</option>
-                        </select>
-                      </label>
-                    </div>
-
-                    <div class="toolbar-card">
-                      <span class="toolbar-label">Last checked</span>
-                      <strong id="last-checked-inline">Never</strong>
-                    </div>
-                  </div>
-
-                  <div class="form-actions">
-                    <button id="submit-button" class="primary-button" type="submit">Check node</button>
-                    <button id="save-node-button" class="secondary-button" type="button">Save node</button>
-                    <span id="form-status" class="form-status" aria-live="polite"></span>
-                  </div>
-                </form>
-              </section>
-
-              <section class="panel incident-panel" id="alerts">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Diagnostics</p>
-                    <h3>Operator incident card</h3>
-                  </div>
-                  <span id="diagnostic-severity-badge" class="status-badge status-unknown">Unknown</span>
-                </div>
-
-                <div id="diagnostic-empty" class="empty-panel">
-                  Run a node check to generate public reachability diagnostics, likely causes, and suggested fixes.
-                </div>
-
-                <div id="diagnostic-panel" class="diagnostic-grid hidden">
-                  <div class="diagnostic-main">
-                    <span class="mini-label">Summary</span>
-                    <h4 id="diagnostic-summary">-</h4>
-                    <p id="diagnostic-description" class="muted-copy">-</p>
-                  </div>
-
-                  <div class="diagnostic-meta-grid">
-                    <div class="diagnostic-meta-card">
-                      <span class="mini-label">Probable cause</span>
-                      <strong id="diagnostic-cause">-</strong>
-                    </div>
-                    <div class="diagnostic-meta-card">
-                      <span class="mini-label">Affected service</span>
-                      <strong id="diagnostic-service">-</strong>
-                    </div>
-                    <div class="diagnostic-meta-card">
-                      <span class="mini-label">Suggested fix</span>
-                      <strong id="diagnostic-fix">-</strong>
-                    </div>
-                    <div class="diagnostic-meta-card">
-                      <span class="mini-label">Mode</span>
-                      <strong id="diagnostic-probe-mode">-</strong>
-                    </div>
-                  </div>
-
-                  <div id="diagnostic-banner" class="diagnostic-banner hidden"></div>
-                </div>
-              </section>
-            </div>
-
-            <div class="chart-grid">
-              <section class="panel chart-panel" id="rpc">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">RPC</p>
-                    <h3>Latency over time</h3>
-                  </div>
-                  <span id="rpc-chart-trend" class="soft-badge">Waiting for data</span>
-                </div>
-                <div id="rpc-latency-chart" class="chart-surface"></div>
-              </section>
-
-              <section class="panel chart-panel">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Chain</p>
-                    <h3>Block height progression</h3>
-                  </div>
-                  <span id="block-chart-trend" class="soft-badge">Waiting for data</span>
-                </div>
-                <div id="block-height-chart" class="chart-surface"></div>
-              </section>
-
-              <section class="panel chart-panel">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Services</p>
-                    <h3>Health ring</h3>
-                  </div>
-                  <span id="service-ring-trend" class="soft-badge">Waiting for data</span>
-                </div>
-                <div id="service-health-ring" class="chart-surface chart-center"></div>
-              </section>
-
-              <section class="panel chart-panel" id="metrics">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Metrics</p>
-                    <h3>Availability history</h3>
-                  </div>
-                  <span id="metrics-bar-trend" class="soft-badge">Waiting for data</span>
-                </div>
-                <div id="metrics-availability-chart" class="chart-surface"></div>
-              </section>
-            </div>
+            <p id="fix-description">Run a check to see recommendations.</p>
+            <ul id="fix-list" class="fix-list"></ul>
+            <pre id="fix-commands" class="command-block hidden"></pre>
           </section>
 
-          <section class="dashboard-section">
-            <div class="section-header">
-              <div>
-                <p class="section-label">Endpoint detail</p>
-                <h2>Metrics and service reachability</h2>
-              </div>
-            </div>
+          <div class="result-actions">
+            <button id="copy-summary-button" class="secondary-button" type="button">Copy result summary</button>
+            <button id="copy-json-button" class="secondary-button" type="button">Copy JSON</button>
+            <button id="save-node-button" class="secondary-button" type="button">Save this node</button>
+          </div>
+        </section>
 
-            <div class="detail-layout">
-              <section class="panel">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Metrics</p>
-                    <h3>Endpoint table</h3>
-                  </div>
+        <section id="guide" class="guide-section">
+          <details>
+            <summary>How to make your node visible to this checker</summary>
+            <div class="guide-body">
+              <p>To be visible in this public checker, expose:</p>
+              <div class="port-list">
+                <span><strong>RPC</strong><code>8545</code></span>
+                <span><strong>Execution metrics</strong><code>9001</code></span>
+                <span><strong>Consensus metrics</strong><code>29000</code></span>
+              </div>
+              <div class="guide-grid">
+                <div>
+                  <h3>Firewall</h3>
+                  <pre class="mini-code">ufw allow 8545/tcp
+ufw allow 9001/tcp
+ufw allow 29000/tcp</pre>
                 </div>
+                <div>
+                  <h3>Docker ports</h3>
+                  <pre class="mini-code">-p 8545:8545
+-p 9001:9001
+-p 29000:29000</pre>
+                </div>
+              </div>
+              <p class="warning-text">
+                Only expose public endpoints if you understand the security implications. Consider rate limits, firewall allowlists, or reverse proxy protection. Never expose Engine API port <code>8551</code>.
+              </p>
+            </div>
+          </details>
+        </section>
+
+        <section id="advanced" class="advanced-section">
+          <details id="advanced-details">
+            <summary>Advanced details</summary>
+            <div class="advanced-grid">
+              <section class="advanced-card">
+                <h2>Endpoint status</h2>
                 <div class="table-wrap">
                   <table class="data-table">
                     <thead>
                       <tr>
-                        <th>Component</th>
+                        <th>Endpoint</th>
                         <th>Status</th>
-                        <th>HTTP</th>
                         <th>Latency</th>
-                        <th>Format</th>
                         <th>Details</th>
                       </tr>
                     </thead>
-                    <tbody id="metrics-table-body"></tbody>
+                    <tbody id="endpoint-table-body">
+                      <tr><td colspan="4">Run a check to populate technical details.</td></tr>
+                    </tbody>
                   </table>
                 </div>
               </section>
 
-              <section class="panel">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">Target</p>
-                    <h3>Resolved endpoints</h3>
-                  </div>
-                </div>
-                <dl class="detail-list detail-list-wide">
-                  <div><dt>Submitted target</dt><dd id="target-display-host">-</dd></div>
+              <section class="advanced-card">
+                <h2>Resolved target</h2>
+                <dl class="detail-list">
                   <div><dt>Resolved IP</dt><dd id="target-resolved-host">-</dd></div>
-                  <div><dt>Probe mode</dt><dd id="target-probe-mode">-</dd></div>
                   <div><dt>RPC URL</dt><dd id="target-rpc-url">-</dd></div>
                   <div><dt>Execution metrics</dt><dd id="target-execution-url">-</dd></div>
                   <div><dt>Consensus metrics</dt><dd id="target-consensus-url">-</dd></div>
                 </dl>
               </section>
-            </div>
-          </section>
 
-          <section id="logs" class="dashboard-section">
-            <div class="section-header">
-              <div>
-                <p class="section-label">Inspector</p>
-                <h2>Summary, raw JSON, and debug</h2>
-              </div>
-              <div class="section-actions">
-                <button id="toggle-data-panel" class="secondary-button" type="button">Collapse</button>
-                <button id="copy-raw-json" class="secondary-button" type="button">Copy JSON</button>
-              </div>
-            </div>
-
-            <section class="panel" id="data-panel">
-              <div class="tabs" role="tablist" aria-label="Data views">
-                <button class="tab-button is-active" data-tab="summary" type="button">Summary</button>
-                <button class="tab-button" data-tab="raw" type="button">Raw JSON</button>
-                <button class="tab-button" data-tab="debug" type="button">Debug</button>
-              </div>
-
-              <div class="tab-panels">
-                <div class="tab-panel is-active" data-panel="summary">
-                  <div class="summary-grid">
-                    <div class="summary-card">
-                      <span class="mini-label">Summary</span>
-                      <p id="summary-message" class="summary-copy">Run a check to see a compact operator summary.</p>
-                    </div>
-                    <div class="summary-card">
-                      <span class="mini-label">Active notes</span>
-                      <ul id="notes-list" class="notes-list">
-                        <li>No diagnostics yet.</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="tab-panel" data-panel="raw">
-                  <pre id="raw-json-output" class="code-block"></pre>
-                </div>
-
-                <div class="tab-panel" data-panel="debug">
-                  <div class="debug-grid">
-                    <div class="summary-card">
-                      <span class="mini-label">History depth</span>
-                      <strong id="debug-history-depth">0 checks</strong>
-                    </div>
-                    <div class="summary-card">
-                      <span class="mini-label">Last error</span>
-                      <strong id="debug-last-error">None</strong>
-                    </div>
-                    <div class="summary-card">
-                      <span class="mini-label">Auto-refresh</span>
-                      <strong id="debug-auto-refresh">Disabled</strong>
-                    </div>
-                    <div class="summary-card">
-                      <span class="mini-label">Saved nodes</span>
-                      <strong id="debug-saved-count">0</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </section>
-
-          <section id="settings" class="dashboard-section">
-            <div class="section-header">
-              <div>
-                <p class="section-label">Settings</p>
-                <h2>Saved nodes and operator guidance</h2>
-              </div>
-            </div>
-
-            <div class="detail-layout">
-              <section class="panel">
-                <div class="card-heading">
+              <section id="history-section" class="advanced-card hidden">
+                <h2>History</h2>
+                <div class="chart-grid">
                   <div>
-                    <p class="section-label">Saved nodes</p>
-                    <h3>Quick load</h3>
+                    <h3>RPC latency</h3>
+                    <div id="rpc-latency-chart" class="chart-surface"></div>
+                  </div>
+                  <div>
+                    <h3>Block height</h3>
+                    <div id="block-height-chart" class="chart-surface"></div>
                   </div>
                 </div>
-                <p class="muted-copy">
-                  Save frequently checked public targets in browser localStorage, then reload them here with one click.
-                </p>
-                <div id="saved-nodes-empty" class="empty-panel">No saved nodes yet. Save one from the control panel.</div>
-                <div id="saved-nodes-list" class="saved-nodes-list"></div>
-                <div class="settings-actions">
+              </section>
+
+              <section class="advanced-card">
+                <div class="advanced-card-header">
+                  <h2>Raw JSON</h2>
+                  <button id="copy-raw-json" class="secondary-button small-button" type="button">Copy</button>
+                </div>
+                <pre id="raw-json-output" class="code-block">{}</pre>
+              </section>
+
+              <section class="advanced-card">
+                <h2>Debug information</h2>
+                <dl class="detail-list">
+                  <div><dt>History depth</dt><dd id="debug-history-depth">0 checks</dd></div>
+                  <div><dt>Last error</dt><dd id="debug-last-error">None</dd></div>
+                  <div><dt>Auto-refresh</dt><dd id="debug-auto-refresh">Disabled</dd></div>
+                  <div><dt>Saved nodes</dt><dd id="debug-saved-count">0</dd></div>
+                </dl>
+                <div class="advanced-actions">
                   <button id="clear-history-button" class="secondary-button" type="button">Clear history</button>
                   <button id="clear-saved-nodes-button" class="secondary-button" type="button">Clear saved nodes</button>
                 </div>
               </section>
-
-              <section class="panel docs-panel">
-                <div class="card-heading">
-                  <div>
-                    <p class="section-label">How to make your node checkable</p>
-                    <h3>Public exposure requirements</h3>
-                  </div>
-                </div>
-
-                <p class="muted-copy">
-                  To be visible in this public checker, the operator must expose these public TCP endpoints:
-                </p>
-
-                <ul class="notes-list">
-                  <li>RPC: <code>8545</code></li>
-                  <li>Execution metrics: <code>9001</code></li>
-                  <li>Consensus metrics: <code>29000</code></li>
-                </ul>
-
-                <div class="docs-grid">
-                  <div class="summary-card">
-                    <span class="mini-label">Example firewall</span>
-                    <pre class="mini-code">ufw allow 8545/tcp
-ufw allow 9001/tcp
-ufw allow 29000/tcp</pre>
-                  </div>
-
-                  <div class="summary-card">
-                    <span class="mini-label">Example Docker ports</span>
-                    <pre class="mini-code">-p 8545:8545
--p 9001:9001
--p 29000:29000</pre>
-                  </div>
-                </div>
-
-                <div class="diagnostic-banner">
-                  <p>
-                    Only expose endpoints if you understand the security implications. For public RPC, consider rate
-                    limits, firewall allowlists, or reverse proxy protection. Never expose Engine API port 8551.
-                  </p>
-                </div>
-              </section>
             </div>
-          </section>
-        </main>
-      </div>
+          </details>
+        </section>
+      </main>
     </div>
 
     <script src="/static/app.js"></script>
