@@ -25,6 +25,7 @@ CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
 }
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)(?!-)[A-Za-z0-9.-]+(?<!-)$")
 DEFAULT_REMOTE_PORTS = {
@@ -209,6 +210,9 @@ class ArcHealthRequestHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/static/app.js":
             self._serve_asset("app.js")
+            return
+        if self.path == "/static/arc-logo.svg":
+            self._serve_asset("arc-logo.svg")
             return
         if self.path == "/healthz":
             self._write_json(HTTPStatus.OK, {"status": "ok"})

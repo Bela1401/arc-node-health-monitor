@@ -76,34 +76,46 @@ pre {
   min-width: 0;
 }
 
-.brand-mark {
+.brand-logo {
   width: 40px;
   height: 40px;
   display: grid;
   place-items: center;
   border-radius: var(--radius);
-  color: #241103;
-  font-weight: 800;
-  background: var(--accent);
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255, 143, 63, 0.36), transparent 56%),
+    rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 143, 63, 0.26);
+  box-shadow: 0 10px 26px rgba(255, 143, 63, 0.12);
+  flex: 0 0 auto;
 }
 
-.brand strong,
+.brand-logo img {
+  width: 26px;
+  height: 26px;
+  display: block;
+  object-fit: contain;
+}
+
+.brand-title,
 h1,
 h2,
 h3 {
   letter-spacing: 0;
 }
 
-.brand strong {
+.brand-title {
   display: block;
   font-size: 1rem;
+  font-weight: 800;
 }
 
-.brand small {
+.brand-subtitle {
   display: block;
   margin-top: 2px;
   color: var(--muted);
   line-height: 1.4;
+  font-size: 0.82rem;
 }
 
 .header-links {
