@@ -108,7 +108,11 @@ Concise Markdown summary that can be pasted into Discord or community support th
 
 ## Public Web Checker
 
-The project also ships a public-facing checker UI that probes a public Arc node by IP or hostname from the server side.
+The project also ships a public-facing checker UI that probes a public Arc node from the server side by:
+
+- a safe HTTPS RPC URL
+- a public IP
+- or a public hostname
 
 Run it locally:
 
@@ -119,10 +123,20 @@ arc-health-web --host 127.0.0.1 --port 8080
 The web checker:
 
 - reuses the same monitor logic as the CLI
-- defaults to Arc Testnet ports and chain ID
+- supports a recommended shared mode where an operator gives only a safe `https://.../arc-rpc` URL
+- keeps the legacy host + ports mode for operators who intentionally expose public endpoints
+- defaults to Arc Testnet ports and chain ID in legacy mode
 - rejects private and loopback targets by default for SSRF safety
 - allows operators to leave metrics ports blank if those endpoints are not public
 - can optionally map a specific public IP or hostname to local node endpoints on the same server, so a self-hosted checker can display the status of its own node without exposing RPC or metrics publicly
+
+Recommended shared-mode input:
+
+```text
+https://node.example.com/arc-rpc
+```
+
+This lets another operator use the shared checker **without installing this project on their own server** and **without exposing `8551`**. Metrics remain optional.
 
 See [docs/public-node-checker.uk.md](./docs/public-node-checker.uk.md) for deployment notes.
 See [docs/public-node-exposure.uk.md](./docs/public-node-exposure.uk.md) for what other node operators must expose if they want to be checkable from a shared public site.
@@ -130,17 +144,24 @@ See [docs/domain-deploy.uk.md](./docs/domain-deploy.uk.md) for moving the checke
 
 ## Telegram Checker Bot
 
-The repository also ships a self-hostable Telegram bot that lets users send an IP or hostname and get back a compact Arc node health summary.
+The repository also ships a self-hostable Telegram bot that lets users send a safe HTTPS RPC URL, IP, or hostname and get back a compact Arc node health summary.
 
 Examples:
 
 ```text
+/check https://node.example.com/arc-rpc
 /check 203.0.113.24
 /check node.example.com 8545 9001 29000
 /check 203.0.113.24 8545 - -
 ```
 
 Or simply send:
+
+```text
+https://node.example.com/arc-rpc
+```
+
+or:
 
 ```text
 203.0.113.24
@@ -249,6 +270,7 @@ Run the monitor every 30 to 60 seconds with your scheduler of choice. Keep the P
 - [deploy/systemd/arc-health-web.service](./deploy/systemd/arc-health-web.service): example systemd service for the public checker UI
 - [deploy/systemd/arc-health-telegram-bot.service](./deploy/systemd/arc-health-telegram-bot.service): example systemd service for the Telegram checker bot
 - [deploy/nginx/arc-health-web.nginx.conf](./deploy/nginx/arc-health-web.nginx.conf): example Nginx reverse proxy for the public checker UI
+- [deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf](./deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf): example Nginx HTTPS RPC proxy for operators who want to be checkable from a shared site without exposing `8551`
 - [observability/grafana/arc-node-health-dashboard.json](./observability/grafana/arc-node-health-dashboard.json): ready-to-import Grafana dashboard
 - [observability/prometheus/arc-health-alerts.yml](./observability/prometheus/arc-health-alerts.yml): starter alert rules
 - [observability/alertmanager/alertmanager.telegram.example.yml](./observability/alertmanager/alertmanager.telegram.example.yml): starter Alertmanager Telegram receiver config

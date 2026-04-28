@@ -9,7 +9,7 @@ Add a public Arc node checker, Grafana/Prometheus starter pack, and Telegram ope
 This contribution adds an operator-focused Arc node monitoring toolkit that can be used in two ways:
 
 1. As a local health monitor for self-hosted Arc nodes
-2. As a public-facing checker that can probe a public Arc node by IP or hostname
+2. As a public-facing checker that can probe a public Arc node by IP, hostname, or a safe HTTPS RPC URL
 
 The project includes:
 
@@ -33,8 +33,10 @@ The project includes:
 
 - The public checker blocks private, loopback, link-local, and reserved targets by default
 - The checker supports a self-host mode so operators can check the local node on the same machine without exposing RPC or metrics publicly
+- The checker now supports a shared RPC-only mode where an operator can expose only a safe HTTPS reverse proxy such as `https://node.example.com/arc-rpc`
 - The docs explicitly warn against exposing the Engine API (`8551`) to the public internet
-- The docs also recommend shrinking public RPC namespaces to `eth,net,web3` instead of exposing `txpool`, `trace`, and `debug`
+- The docs recommend shrinking public RPC namespaces to `eth,net,web3` instead of exposing `txpool`, `trace`, and `debug`
+- The docs also recommend IP-allowlisting the checker server on the operator-side RPC proxy whenever possible
 
 ## What is based on documented Arc behavior
 
@@ -69,6 +71,7 @@ References:
 - `deploy/systemd/arc-health-web.service`
 - `deploy/systemd/arc-health-telegram-bot.service`
 - `deploy/nginx/arc-health-web.nginx.conf`
+- `deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf`
 - `docs/public-node-checker.uk.md`
 - `docs/public-node-exposure.uk.md`
 - `docs/telegram-alerting.uk.md`

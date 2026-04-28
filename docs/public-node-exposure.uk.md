@@ -1,266 +1,188 @@
-# Як зробити ноду доступною для спільного public checker
+# Як дати shared Arc checker доступ до ноди без встановлення checker-а і без відкриття `8551`
 
-Цей гайд пояснює, що саме має бути відкрито в інших Arc node операторів, якщо ти хочеш, щоб спільний public checker сайт міг показувати їхній стан по IP або hostname.
+Цей гайд описує рекомендовану схему для операторів, які хочуть, щоб **спільний public checker** або **спільний Telegram checker bot** могли перевіряти їхню Arc-ноду:
+
+- без встановлення цього checker-а на своїй машині
+- без відкриття `8551`
+- без публічної експозиції сирого локального `8545`
+- без обов'язкового відкриття metrics endpoint-ів
 
 ## Коротко
 
-Public checker працює **сервер-сайд**. Це означає:
+Найкраща модель така:
 
-- сайт сам звертається до чужої ноди
-- браузер користувача не ходить прямо в RPC або metrics endpoints
-- якщо чужа нода не експонує потрібні порти назовні, сайт просто не зможе її перевірити
+1. Arc node лишається локальною.
+2. Локальний Arc RPC слухає `127.0.0.1:8545`.
+3. Оператор піднімає **окремий HTTPS reverse proxy** на `443`.
+4. Proxy віддає назовні лише безпечний endpoint, наприклад:
 
-## Що підтверджено офіційною документацією Arc
+```text
+https://node.example.com/arc-rpc
+```
 
-Офіційні Arc docs зараз документують такі стандартні порти:
+5. Shared checker перевіряє саме цей URL.
 
-- `8545/tcp` — Execution Layer JSON-RPC
-- `9001/tcp` — Execution Layer metrics
-- `29000/tcp` — Consensus Layer metrics
-- `8551/tcp` — Engine API
+У такій схемі:
 
-Джерела:
+- `8551` лишається закритим
+- `9001` і `29000` можна взагалі не відкривати
+- оператор не ставить наш checker у себе
+- shared site все одно може показувати базовий health стан ноди
 
-- [Run an Arc Node](https://docs.arc.network/arc/tutorials/run-an-arc-node)
-- [Monitoring a Node](https://docs.arc.network/arc/tutorials/monitor-a-node)
-- [Node Requirements](https://docs.arc.network/arc/references/node-requirements)
+## Що checker зможе показувати в RPC-only shared mode
 
-## Найкраща модель
-
-Є 3 реальні режими використання.
-
-### 1. Self-host mode для власної ноди
-
-Найбезпечніший варіант.
-
-- оператор піднімає власний checker сайт або Telegram bot
-- RPC і metrics лишаються локальними
-- сайт дивиться на `127.0.0.1`
-
-Це рекомендований варіант для більшості операторів.
-
-### 2. Shared public checker з публічним RPC
-
-Мінімум, який потрібен, щоб спільний сайт показував хоча б базовий стан:
-
-- публічно доступний RPC endpoint
-
-Тоді сайт зможе показати:
+Якщо оператор дає лише безпечний HTTPS RPC endpoint, checker усе одно зможе показати:
 
 - RPC reachability
 - RPC latency
-- latest block
+- latest observed block
 - chain progression
-- частину service state
+- chain ID verification
+- client version
+- peer count
+- syncing state
+- sync distance
 
-Metrics endpoint-и можна лишити закритими, а в UI просто очищати їхні поля.
+## Чого checker не побачить без додаткової експозиції
 
-### 3. Shared public checker з публічним RPC + metrics
+Без окремих metrics URL checker не покаже:
 
-Повний режим:
+- EL metrics reachability
+- CL metrics reachability
+- Prometheus-like endpoint state
 
-- публічний RPC
-- публічний EL metrics
-- публічний CL metrics
+Це нормально. Для shared public mode RPC-only перевірка вже дає корисний операторський мінімум.
 
-Тоді сайт покаже ще й:
+## Що не треба відкривати
 
-- execution metrics reachability
-- consensus metrics reachability
-- повніший service state
+### Не відкривати `8551`
 
-## Дуже важливі безпекові правила
+`8551` — це Engine API. Його не можна виводити в публічний інтернет.
 
-### Не відкривати Engine API
+### Не рекомендується відкривати сирий `8545` напряму
 
-Порт `8551` не можна відкривати у публічний інтернет.
+Навіть якщо локальна Arc-нода вже має HTTP RPC, краще:
 
-Офіційні Arc docs прямо попереджають, що Engine API контролює block production і має бути захищений firewall rules або private network.
+- тримати її на `127.0.0.1`
+- а назовні віддавати лише proxy path через `https://.../arc-rpc`
 
-### Не відкривати “широкий” public RPC з debug/trace/txpool без потреби
+### Не рекомендується світити `debug`, `trace`, `txpool` публічно
 
-Офіційний tutorial для локальної ноди використовує:
-
-```text
---http.api eth,net,web3,txpool,trace,debug
-```
-
-Але це локальний operator-oriented набір, не рекомендований як public internet endpoint.
-
-Для public checker краще мінімізувати RPC namespaces до:
+Для shared checker достатньо read-only RPC namespace-ів:
 
 ```text
 eth,net,web3
 ```
 
-Для нашого checker цього достатньо, бо він використовує лише:
-
-- `eth_blockNumber`
-- `eth_chainId`
-
-## Рекомендована конфігурація для shared checker
-
-### Варіант A: відкритий тільки public RPC
-
-Найпрактичніший компроміс:
-
-- `8545/tcp` відкритий
-- `9001/tcp` і `29000/tcp` лишаються закритими
-- у UI metrics поля можна лишити порожніми
-
-### Варіант B: відкритий public RPC + public metrics
-
-Підходить, якщо оператор свідомо хоче повний observability exposure.
-
-## systemd override для Arc execution service
-
-Офіційний service guide використовує `arc-execution.service`.
-
-Щоб не переписувати весь unit file, краще зробити override:
-
-```bash
-sudo systemctl edit arc-execution
-```
-
-І додати:
-
-```ini
-[Service]
-ExecStart=
-ExecStart=/usr/local/bin/arc-node-execution node \
-  --chain arc-testnet \
-  --datadir %h/.arc/execution \
-  --disable-discovery \
-  --ipcpath /run/arc/reth.ipc \
-  --auth-ipc \
-  --auth-ipc.path /run/arc/auth.ipc \
-  --http \
-  --http.addr 0.0.0.0 \
-  --http.port 8545 \
-  --http.api eth,net,web3 \
-  --metrics 127.0.0.1:9001 \
-  --enable-arc-rpc \
-  --rpc.forwarder https://rpc.quicknode.testnet.arc.network/
-```
-
-Це відкриє лише public RPC і лишить metrics локальними.
-
-### Якщо хочеш ще й публічні metrics
-
-Тоді заміни:
+## Рекомендована схема
 
 ```text
---metrics 127.0.0.1:9001
+Internet
+   |
+   v
+https://node.example.com/arc-rpc
+   |
+   v
+nginx / caddy reverse proxy
+   |
+   v
+http://127.0.0.1:8545
 ```
 
-на:
+Опціонально можна зробити ще:
 
 ```text
---metrics 0.0.0.0:9001
+https://node.example.com/arc-el-metrics
+https://node.example.com/arc-cl-metrics
 ```
 
-## systemd override для Arc consensus service
+але це не є обов'язковим для shared mode.
 
-Офіційний service guide використовує `arc-consensus.service`.
+## Рекомендована конфігурація Arc execution RPC
 
-```bash
-sudo systemctl edit arc-consensus
-```
+Якщо оператор хоче саме shared checker compatibility, практична рекомендація така:
 
-І додай:
+- тримати RPC на `127.0.0.1`
+- зменшити namespaces до `eth,net,web3`
 
-```ini
-[Service]
-ExecStart=
-ExecStart=/usr/local/bin/arc-node-consensus start \
-  --home %h/.arc/consensus \
-  --eth-socket /run/arc/reth.ipc \
-  --execution-socket /run/arc/auth.ipc \
-  --rpc.addr 127.0.0.1:31000 \
-  --follow \
-  --follow.endpoint https://rpc.drpc.testnet.arc.network,wss=rpc.drpc.testnet.arc.network \
-  --follow.endpoint https://rpc.quicknode.testnet.arc.network,wss=rpc.quicknode.testnet.arc.network \
-  --follow.endpoint https://rpc.blockdaemon.testnet.arc.network,wss=rpc.blockdaemon.testnet.arc.network \
-  --metrics 127.0.0.1:29000
-```
-
-Якщо потрібні публічні CL metrics, заміни:
+Приклад operator recommendation:
 
 ```text
---metrics 127.0.0.1:29000
+--http
+--http.addr 127.0.0.1
+--http.port 8545
+--http.api eth,net,web3
 ```
 
-на:
+Це операторська рекомендація для безпечного shared checker mode, а не заява, що Arc docs вимагають саме цей набір.
+
+## Готовий Nginx starter template
+
+У repo є окремий starter:
+
+- [deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf](../deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf)
+
+Він показує, як:
+
+- віддати лише `https://node.example.com/arc-rpc`
+- проксувати це на `127.0.0.1:8545`
+- дозволити доступ лише з IP shared checker-сервера
+
+## Якщо оператор хоче дозволити доступ тільки нашому shared checker-у
+
+Оскільки перевірка робиться **server-side**, запит до RPC proxy йтиме з IP нашого checker-сервера, а не з браузера кінцевого користувача.
+
+Тому оператор може обмежити доступ у proxy так:
 
 ```text
---metrics 0.0.0.0:29000
+allow 62.238.0.104;
+deny all;
 ```
 
-## Перезапуск після override
+Це сильно безпечніше, ніж відкривати endpoint всьому інтернету.
+
+## Як перевірити, що proxy готовий
+
+Ззовні:
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl restart arc-execution
-sudo systemctl restart arc-consensus
-sudo systemctl status arc-execution --no-pager
-sudo systemctl status arc-consensus --no-pager
-```
-
-## Відкриття firewall портів
-
-### Якщо потрібен тільки public RPC
-
-```bash
-sudo ufw allow 8545/tcp comment 'Arc public RPC'
-sudo ufw status
-```
-
-### Якщо потрібні ще й публічні metrics
-
-```bash
-sudo ufw allow 9001/tcp comment 'Arc EL metrics'
-sudo ufw allow 29000/tcp comment 'Arc CL metrics'
-sudo ufw status
-```
-
-## Перевірка ззовні
-
-RPC:
-
-```bash
-curl -s http://<PUBLIC_IP>:8545 \
+curl -s https://node.example.com/arc-rpc \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}'
 ```
 
-EL metrics:
+Якщо все добре, відповідь буде схожа на:
 
-```bash
-curl -s http://<PUBLIC_IP>:9001/metrics | head -5
+```json
+{"jsonrpc":"2.0","id":1,"result":"0x..."}
 ```
 
-CL metrics:
+## Що вводити в shared checker
 
-```bash
-curl -s http://<PUBLIC_IP>:29000/metrics | head -5
+На сайті або в боті оператор може передати:
+
+```text
+https://node.example.com/arc-rpc
 ```
 
-## Що я рекомендую для спільного сайту
+Якщо окремі metrics proxy не відкриті, цього достатньо для RPC-only health mode.
 
-### Рекомендований мінімум
+## Якщо оператор хоче ще й public metrics
 
-- expose тільки `8545`
-- metrics лишати закритими
-- у сайті metrics ports просто очищати
+Тоді він може окремо проксувати:
 
-### Коли має сенс expose metrics
+- `https://node.example.com/arc-el-metrics`
+- `https://node.example.com/arc-cl-metrics`
 
-- якщо оператор свідомо хоче повний публічний health view
-- якщо це окремий testnet-only node
-- якщо він розуміє наслідки observability exposure
+Але це вже optional extension, не вимога.
 
-## Що краще не рекомендувати як community default
+## Що я рекомендую як community default
 
-- `8551` публічно
-- `debug/trace/txpool` на публічному RPC
-- відкриття всіх портів “щоб просто запрацювало”
+Для shared Arc checker найкращий default такий:
+
+1. не ставити checker на машину оператора
+2. не відкривати `8551`
+3. не відкривати сирий `8545` назовні
+4. не відкривати metrics, якщо вони не потрібні
+5. дати лише безпечний HTTPS RPC proxy path
+6. по можливості обмежити доступ до цього proxy IP-адресою shared checker-сервера

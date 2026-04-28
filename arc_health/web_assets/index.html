@@ -34,8 +34,8 @@
             </div>
           </div>
           <p class="sidebar-note">
-            Public mode can only see internet-reachable endpoints. Self-host mode can map a known public IP or hostname
-            back to local node endpoints on this same server without exposing RPC or metrics publicly.
+            Recommended shared mode uses a safe HTTPS RPC URL on port 443. Operators do not need to expose 8551 or
+            install this checker on their own server to use the shared site.
           </p>
         </section>
       </aside>
@@ -89,10 +89,24 @@
                 </div>
 
                 <form id="health-form" class="control-form">
+                  <div class="mode-callout">
+                    <span class="mini-label">Recommended shared mode</span>
+                    <p>
+                      Paste a safe <strong>HTTPS RPC URL</strong> such as
+                      <code>https://node.example.com/arc-rpc</code>. Use the legacy host and port fields only when an
+                      operator intentionally exposes raw public endpoints.
+                    </p>
+                  </div>
+
                   <div class="form-grid">
                     <label class="field field-span-2">
-                      <span>Public IP or hostname</span>
-                      <input id="host" name="host" type="text" placeholder="203.0.113.24 or node.example.com" required />
+                      <span>Public HTTPS RPC URL (recommended)</span>
+                      <input id="rpc_url" name="rpc_url" type="url" placeholder="https://node.example.com/arc-rpc" />
+                    </label>
+
+                    <label class="field field-span-2">
+                      <span>Public IP or hostname (legacy / advanced)</span>
+                      <input id="host" name="host" type="text" placeholder="203.0.113.24 or node.example.com" />
                     </label>
 
                     <label class="field">
@@ -125,6 +139,11 @@
                       <input id="timeout_seconds" name="timeout_seconds" type="number" min="1" max="15" step="0.5" value="5" />
                     </label>
                   </div>
+
+                  <p class="field-hint control-note">
+                    Leave metrics ports blank unless the operator intentionally exposes public metrics. The shared
+                    checker never requires port 8551.
+                  </p>
 
                   <div class="toolbar-grid">
                     <div class="toolbar-card">
@@ -400,9 +419,8 @@
                   </div>
                 </div>
                 <p class="muted-copy">
-                  A shared public site can only show full health for other operators if they expose at least a public
-                  Arc RPC endpoint. Metrics ports remain optional and can be left blank when not reachable from the
-                  internet.
+                  The cleanest shared-site setup is a read-only HTTPS RPC URL on 443, usually behind nginx or caddy.
+                  Metrics remain optional, and operators do not need to expose 8551 to use the checker.
                 </p>
               </section>
             </div>

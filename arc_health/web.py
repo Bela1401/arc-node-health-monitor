@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from .monitor import MonitorConfig, run_monitor
 
@@ -54,6 +55,13 @@ class ParsedTarget:
     resolved_host: str
     probe_mode: str
     monitor_config: MonitorConfig
+
+
+@dataclass(slots=True)
+class ParsedRemoteUrl:
+    url: str
+    display_host: str
+    resolved_ip: str
 
 
 class InputError(ValueError):
@@ -317,18 +325,12 @@ def main() -> int:
 
 
 def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> ParsedTarget:
-    display_host = _parse_host(payload.get("host"))
-    rpc_port = _parse_port(payload.get("rpc_port"), default=8545, field_name="rpc_port")
-    execution_metrics_port = _parse_optional_port(
-        payload.get("execution_metrics_port", MISSING),
-        default=9001,
-        field_name="execution_metrics_port",
+    direct_rpc_url = _parse_optional_public_https_url(
+        payload.get("rpc_url"),
+        field_name="rpc_url",
+        allow_private_targets=web_config.allow_private_targets,
     )
-    consensus_metrics_port = _parse_optional_port(
-        payload.get("consensus_metrics_port", MISSING),
-        default=29000,
-        field_name="consensus_metrics_port",
-    )
+    explicit_host = _parse_optional_host(payload.get("host"))
     timeout_seconds = _parse_float(
         payload.get("timeout_seconds"),
         default=web_config.timeout_seconds,
@@ -343,16 +345,48 @@ def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> Par
         field_name="expected_chain_id",
     )
 
-    resolved_ip = _resolve_host(display_host, allow_private_targets=web_config.allow_private_targets)
-    url_host = _url_host(resolved_ip)
-    probe_mode = "public"
-    rpc_url = f"http://{url_host}:{rpc_port}"
-    execution_metrics_url = (
-        None if execution_metrics_port is None else f"http://{url_host}:{execution_metrics_port}/metrics"
-    )
-    consensus_metrics_url = (
-        None if consensus_metrics_port is None else f"http://{url_host}:{consensus_metrics_port}/metrics"
-    )
+    if direct_rpc_url is not None:
+        display_host = explicit_host or direct_rpc_url.display_host
+        resolved_ip = direct_rpc_url.resolved_ip
+        probe_mode = "public_rpc_url"
+        rpc_url = direct_rpc_url.url
+        execution_metrics_url = _parse_optional_public_https_url(
+            payload.get("execution_metrics_url"),
+            field_name="execution_metrics_url",
+            allow_private_targets=web_config.allow_private_targets,
+        )
+        consensus_metrics_url = _parse_optional_public_https_url(
+            payload.get("consensus_metrics_url"),
+            field_name="consensus_metrics_url",
+            allow_private_targets=web_config.allow_private_targets,
+        )
+        execution_metrics_url = None if execution_metrics_url is None else execution_metrics_url.url
+        consensus_metrics_url = None if consensus_metrics_url is None else consensus_metrics_url.url
+    else:
+        if not explicit_host:
+            raise InputError("Enter either a public HTTPS RPC URL or a public IP or hostname.")
+        display_host = explicit_host
+        rpc_port = _parse_port(payload.get("rpc_port"), default=8545, field_name="rpc_port")
+        execution_metrics_port = _parse_optional_port(
+            payload.get("execution_metrics_port", MISSING),
+            default=9001,
+            field_name="execution_metrics_port",
+        )
+        consensus_metrics_port = _parse_optional_port(
+            payload.get("consensus_metrics_port", MISSING),
+            default=29000,
+            field_name="consensus_metrics_port",
+        )
+        resolved_ip = _resolve_host(display_host, allow_private_targets=web_config.allow_private_targets)
+        url_host = _url_host(resolved_ip)
+        probe_mode = "public_host_ports"
+        rpc_url = f"http://{url_host}:{rpc_port}"
+        execution_metrics_url = (
+            None if execution_metrics_port is None else f"http://{url_host}:{execution_metrics_port}/metrics"
+        )
+        consensus_metrics_url = (
+            None if consensus_metrics_port is None else f"http://{url_host}:{consensus_metrics_port}/metrics"
+        )
 
     if _should_use_self_probe(display_host, resolved_ip, web_config):
         probe_mode = "local_self"
@@ -392,6 +426,13 @@ def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> Par
     )
 
 
+def _parse_optional_host(value: Any) -> str | None:
+    host = str(value or "").strip()
+    if not host:
+        return None
+    return _parse_host(host)
+
+
 def _parse_host(value: Any) -> str:
     host = str(value or "").strip()
     if not host:
@@ -401,6 +442,40 @@ def _parse_host(value: Any) -> str:
     if host.startswith("[") and host.endswith("]"):
         host = host[1:-1]
     return host
+
+
+def _parse_optional_public_https_url(
+    value: Any,
+    *,
+    field_name: str,
+    allow_private_targets: bool,
+) -> ParsedRemoteUrl | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+
+    parsed = urlsplit(raw)
+    if parsed.scheme.lower() != "https":
+        raise InputError(f"{field_name} must be a full https:// URL.")
+    if not parsed.hostname:
+        raise InputError(f"{field_name} must include a hostname.")
+    if parsed.username or parsed.password:
+        raise InputError(f"{field_name} must not include user credentials.")
+    if parsed.query or parsed.fragment:
+        raise InputError(f"{field_name} must not include query strings or fragments.")
+
+    normalized_host = parsed.hostname
+    resolved_ip = _resolve_host(normalized_host, allow_private_targets=allow_private_targets)
+    normalized_netloc = _url_host(normalized_host)
+    if parsed.port is not None:
+        normalized_netloc = f"{normalized_netloc}:{parsed.port}"
+    normalized_path = parsed.path or "/"
+
+    return ParsedRemoteUrl(
+        url=urlunsplit(("https", normalized_netloc, normalized_path, "", "")),
+        display_host=normalized_host,
+        resolved_ip=resolved_ip,
+    )
 
 
 def _parse_port(value: Any, *, default: int, field_name: str) -> int:

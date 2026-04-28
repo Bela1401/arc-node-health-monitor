@@ -208,17 +208,34 @@ class TelegramBotApp:
             f"Default network: <code>{network}</code>\n"
             f"Expected chain ID: <code>{chain_id}</code>\n\n"
             "Send one of these commands:\n"
+            "<code>/check https://node.example.com/arc-rpc</code>\n"
             "<code>/check 203.0.113.24</code>\n"
             "<code>/check node.example.com 8545 9001 29000</code>\n"
             "<code>/check 203.0.113.24 8545 - -</code>\n\n"
-            "You can also send only an IP or hostname, and the bot will use the default Arc ports.\n"
-            "Use <code>-</code> for metrics ports if the endpoint is not public."
+            "You can also send only an IP, hostname, or HTTPS RPC URL.\n"
+            "Use <code>-</code> for metrics ports or metrics URLs if the endpoint is not public."
         )
 
     def _build_payload(self, query: str) -> dict[str, Any]:
         parts = query.split()
         if not parts:
-            raise InputError("Usage: /check <host> [rpc_port] [execution_metrics_port|-] [consensus_metrics_port|-]")
+            raise InputError("Usage: /check <https_rpc_url> or /check <host> [rpc_port] [execution_metrics_port|-] [consensus_metrics_port|-]")
+
+        if "://" in parts[0]:
+            if len(parts) > 3:
+                raise InputError("Too many arguments. Use: /check <https_rpc_url> [execution_metrics_url|-] [consensus_metrics_url|-]")
+            payload = {
+                "rpc_url": _parse_cli_https_url(parts[0], "rpc_url"),
+                "network": self.config.network,
+                "expected_chain_id": self.config.expected_chain_id,
+                "timeout_seconds": self.config.timeout_seconds,
+            }
+            if len(parts) >= 2:
+                payload["execution_metrics_url"] = _parse_cli_optional_https_url(parts[1], "execution_metrics_url")
+            if len(parts) >= 3:
+                payload["consensus_metrics_url"] = _parse_cli_optional_https_url(parts[2], "consensus_metrics_url")
+            return payload
+
         if len(parts) > 4:
             raise InputError("Too many arguments. Use: /check <host> [rpc_port] [execution_metrics_port|-] [consensus_metrics_port|-]")
 
@@ -423,6 +440,19 @@ def _parse_cli_optional_port(value: str, field_name: str) -> int | None:
     if value.lower() in {"-", "none", "off", "null"}:
         return None
     return _parse_cli_port(value, field_name)
+
+
+def _parse_cli_https_url(value: str, field_name: str) -> str:
+    candidate = value.strip()
+    if not candidate.lower().startswith("https://"):
+        raise InputError(f"{field_name} must start with https://")
+    return candidate
+
+
+def _parse_cli_optional_https_url(value: str, field_name: str) -> str | None:
+    if value.lower() in {"-", "none", "off", "null"}:
+        return None
+    return _parse_cli_https_url(value, field_name)
 
 
 def _format_check(check: dict[str, Any], *, include_block: bool = False) -> str:

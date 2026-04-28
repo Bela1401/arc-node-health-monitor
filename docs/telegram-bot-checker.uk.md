@@ -1,24 +1,37 @@
 # Telegram bot checker для Arc node
 
-Цей бот дозволяє перевіряти Arc node прямо в Telegram, без відкриття Grafana чи CLI.
+Цей бот дозволяє перевіряти Arc node прямо в Telegram.
 
-Користувач може:
+Тепер він підтримує два формати запиту:
 
-- надіслати IP або hostname одним повідомленням
-- або використати команду `/check`
-- отримати короткий health summary по RPC, EL metrics, CL metrics і block progression
+## 1. Recommended shared mode: HTTPS RPC URL
 
-## Що вміє бот
+Найкращий варіант для інших операторів:
 
-- працює через офіційний Telegram Bot API long polling (`getUpdates`)
-- використовує той самий monitor logic, що і CLI та public web checker
-- за замовчуванням блокує private, loopback і reserved IP ranges
-- підтримує rate limiting на рівні чату
-- може бути обмежений лише певними `chat_id`
+```text
+/check https://node.example.com/arc-rpc
+```
 
-## Як користувач ним користується
+У цьому режимі оператор:
 
-Найпростіші варіанти:
+- не ставить наш checker у себе
+- не відкриває `8551`
+- не зобов'язаний відкривати metrics
+
+Бот перевірить:
+
+- RPC reachability
+- latency
+- latest block
+- progression
+- chain ID
+- client version
+- peer count
+- syncing / sync distance
+
+## 2. Legacy mode: host + ports
+
+Старий формат теж підтримується:
 
 ```text
 /check 203.0.113.24
@@ -38,13 +51,27 @@
 203.0.113.24
 ```
 
-У цьому випадку бот візьме дефолтні Arc-порти:
+## Optional direct metrics URLs
 
-- RPC `8545`
-- EL metrics `9001`
-- CL metrics `29000`
+Якщо оператор ще й свідомо проксирує metrics по HTTPS, бот підтримує і такий формат:
 
-Якщо metrics endpoint не публічний, використовуй `-` замість порту.
+```text
+/check https://node.example.com/arc-rpc https://node.example.com/arc-el-metrics https://node.example.com/arc-cl-metrics
+```
+
+А якщо metrics не доступні:
+
+```text
+/check https://node.example.com/arc-rpc - -
+```
+
+## Що вміє бот
+
+- працює через офіційний Telegram Bot API long polling (`getUpdates`)
+- використовує той самий monitor logic, що й CLI та web checker
+- за замовчуванням блокує private, loopback і reserved IP ranges
+- підтримує rate limiting на рівні чату
+- може бути обмежений лише певними `chat_id`
 
 ## Що потрібно для self-host запуску
 
@@ -52,7 +79,7 @@
 - Python virtualenv з `python -m pip install -e .`
 - Telegram bot token
 
-## 1. Створи окрему директорію для token file
+## 1. Створи директорію для token file
 
 ```bash
 mkdir -p /etc/arc-health-bot
@@ -61,19 +88,7 @@ printf '%s' '<YOUR_TELEGRAM_BOT_TOKEN>' > /etc/arc-health-bot/telegram-bot-token
 chmod 600 /etc/arc-health-bot/telegram-bot-token
 ```
 
-## 2. Переконайся, що webhook не блокує polling
-
-Official Telegram docs для Bot API кажуть, що `getUpdates` і `webhook` взаємовиключні.
-
-Джерело:
-
-- [Telegram Bot API](https://core.telegram.org/bots/api)
-
-У service-шаблоні вже закладено `--clear-webhook-on-start`, тому бот сам прибере існуючий webhook при старті.
-
-## 3. Ручний запуск
-
-З repo:
+## 2. Manual run
 
 ```bash
 cd /opt/arc
@@ -85,7 +100,7 @@ python -m arc_health.telegram_bot \
   --clear-webhook-on-start
 ```
 
-Після запуску напиши боту:
+Після запуску:
 
 ```text
 /start
@@ -94,12 +109,12 @@ python -m arc_health.telegram_bot \
 Потім:
 
 ```text
-/check 203.0.113.24
+/check https://node.example.com/arc-rpc
 ```
 
-## 4. systemd запуск
+## 3. systemd запуск
 
-У repo вже є готовий unit:
+Готовий unit:
 
 - [deploy/systemd/arc-health-telegram-bot.service](../deploy/systemd/arc-health-telegram-bot.service)
 
@@ -113,33 +128,22 @@ systemctl enable --now arc-health-telegram-bot
 systemctl status arc-health-telegram-bot --no-pager
 ```
 
-## 5. Корисні флаги
+## Корисні флаги
 
 - `--allow-private-targets`
-  - вмикай тільки якщо бот працює для внутрішнього середовища
+  - вмикай тільки для внутрішніх середовищ
 - `--allowed-chat-id`
   - обмежує бота конкретними чатами
 - `--clear-webhook-on-start`
-  - автоматично перемикає бота з webhook mode на polling mode
+  - автоматично переводить бота в polling mode
 - `--rate-limit-requests`
   - ліміт перевірок на чат
-- `--poll-timeout-seconds`
-  - Telegram long-poll timeout
 
-## 6. Приклад більш закритого запуску
+## Практична порада для shared bot mode
 
-Якщо хочеш, щоб бот відповідав тільки тобі:
+Якщо бот публічний і має перевіряти чужі ноди, найкраща схема така:
 
-```bash
-python -m arc_health.telegram_bot \
-  --bot-token-file /etc/arc-health-bot/telegram-bot-token \
-  --state-dir /var/lib/arc-health/telegram-bot \
-  --clear-webhook-on-start \
-  --allowed-chat-id 834622206
-```
-
-## Практичні поради
-
-- для публічного бота не вмикай `--allow-private-targets`
-- якщо бот публічний, краще обмежити його хоча б по `allowed_chat_id` або поставити окремий token під окремий деплой
-- якщо токен коли-небудь засвітився в чаті, логах або скріншоті, перевипусти його через `@BotFather`
+1. оператор дає лише safe HTTPS RPC URL
+2. `8551` лишається закритим
+3. metrics не є обов'язковими
+4. бот працює як швидкий RPC-only health checker

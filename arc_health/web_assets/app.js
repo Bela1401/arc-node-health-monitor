@@ -26,6 +26,7 @@
 
   const elements = {
     form: document.getElementById("health-form"),
+    rpcUrl: document.getElementById("rpc_url"),
     host: document.getElementById("host"),
     network: document.getElementById("network"),
     expectedChainId: document.getElementById("expected_chain_id"),
@@ -128,7 +129,7 @@
     setActiveTab(state.preferences.activeTab || DEFAULT_TAB);
     updateDataPanelCollapse(Boolean(state.preferences.dataPanelCollapsed));
     renderAll();
-    if (getTrimmedValue(elements.host)) {
+    if (getTrimmedValue(elements.host) || getTrimmedValue(elements.rpcUrl)) {
       handleCheck({ source: "startup", quiet: true });
     }
   }
@@ -189,8 +190,8 @@
 
   async function handleCheck(options) {
     const payload = collectPayload();
-    if (!payload.host) {
-      showFormStatus("Enter a public IP or hostname before running a check.", "error");
+    if (!payload.host && !payload.rpc_url) {
+      showFormStatus("Enter a public HTTPS RPC URL or a public IP / hostname before running a check.", "error");
       return;
     }
     state.currentTargetKey = buildTargetKey(payload);
@@ -235,6 +236,7 @@
 
   function collectPayload() {
     return {
+      rpc_url: getTrimmedValue(elements.rpcUrl),
       host: getTrimmedValue(elements.host),
       network: getTrimmedValue(elements.network) || "arc-testnet",
       expected_chain_id: getNumberOrBlank(elements.expectedChainId),
@@ -247,6 +249,7 @@
 
   function hydrateFormFromPreferences() {
     const lastForm = state.preferences.lastForm || {};
+    setValue(elements.rpcUrl, lastForm.rpc_url || "");
     setValue(elements.host, lastForm.host || "");
     setValue(elements.network, lastForm.network || "arc-testnet");
     setValue(elements.expectedChainId, stringifyStoredValue(lastForm.expected_chain_id, "5042002"));
@@ -278,7 +281,7 @@
     const target = getTarget();
     const payload = collectPayload();
     const overallStatus = snapshot ? normalizeStatus(snapshot.overall && snapshot.overall.status) : state.lastError ? "critical" : "unknown";
-    const displayHost = target ? target.display_host : payload.host || "No target selected";
+    const displayHost = target ? target.display_host : payload.host || payload.rpc_url || "No target selected";
     const network = target ? target.network : payload.network || "Arc Testnet";
     const checkedEpoch = snapshot ? snapshot.generated_at_epoch : null;
     elements.headerTarget.textContent = displayHost || "No target selected";
@@ -286,7 +289,7 @@
     elements.headerLastChecked.textContent = checkedEpoch ? "Last checked: " + formatTimestamp(checkedEpoch) : "Last checked: never";
     elements.headerOverallBadge.className = "status-badge " + statusClass(overallStatus);
     elements.headerOverallBadge.textContent = state.lastError && !snapshot ? "Error" : STATUS_LABELS[overallStatus];
-    elements.controlProbeMode.textContent = formatProbeMode(target ? target.probe_mode : "public");
+    elements.controlProbeMode.textContent = formatProbeMode(target ? target.probe_mode : payload.rpc_url ? "public_rpc_url" : "public_host_ports");
     elements.lastCheckedInline.textContent = checkedEpoch ? formatTimestamp(checkedEpoch) : "Never";
   }
 
@@ -589,6 +592,8 @@
       snapshot.overall.notes.forEach(function (note) { notes.push(note); });
       if (target && target.probe_mode === "local_self") {
         notes.push("This result used self-host mapping, so the dashboard probed local node endpoints instead of public ports.");
+      } else if (target && target.probe_mode === "public_rpc_url") {
+        notes.push("This result used the recommended shared HTTPS RPC mode. Only the provided RPC URL and any explicit public metrics URLs were probed.");
       }
       if (history.length) {
         notes.push("Chart history currently stores " + history.length + " local samples for this target.");
@@ -631,10 +636,11 @@
     }
     elements.savedNodesEmpty.classList.add("hidden");
     elements.savedNodesList.innerHTML = nodes.map(function (node) {
+      const displayTarget = node.host || node.rpc_url || "Saved target";
       const metricsMeta = ["RPC " + fallbackText(node.rpc_port, "default"), node.execution_metrics_port === "" ? "EL off" : "EL " + node.execution_metrics_port, node.consensus_metrics_port === "" ? "CL off" : "CL " + node.consensus_metrics_port].join(" | ");
       return [
         '<article class="saved-node-card">',
-        '<div class="saved-node-main"><div class="saved-node-name">' + escapeHtml(node.host) + '</div><div class="saved-node-meta">' + escapeHtml(networkLabel(node.network)) + " | " + escapeHtml(metricsMeta) + "</div></div>",
+        '<div class="saved-node-main"><div class="saved-node-name">' + escapeHtml(displayTarget) + '</div><div class="saved-node-meta">' + escapeHtml(networkLabel(node.network)) + " | " + escapeHtml(metricsMeta) + "</div></div>",
         '<div class="saved-node-actions">',
         '<button class="secondary-button" type="button" data-action="load" data-node-id="' + escapeHtml(node.id) + '">Load</button>',
         '<button class="secondary-button" type="button" data-action="remove" data-node-id="' + escapeHtml(node.id) + '">Remove</button>',
@@ -664,11 +670,11 @@
 
   function handleSaveNode() {
     const payload = collectPayload();
-    if (!payload.host) {
-      showFormStatus("Enter a host before saving a node preset.", "error");
+    if (!payload.host && !payload.rpc_url) {
+      showFormStatus("Enter a public HTTPS RPC URL or a host before saving a node preset.", "error");
       return;
     }
-    const node = { id: buildTargetKey(payload), host: payload.host, network: payload.network, expected_chain_id: payload.expected_chain_id, rpc_port: payload.rpc_port, execution_metrics_port: payload.execution_metrics_port, consensus_metrics_port: payload.consensus_metrics_port, timeout_seconds: payload.timeout_seconds, savedAt: Date.now() };
+    const node = { id: buildTargetKey(payload), rpc_url: payload.rpc_url, host: payload.host, network: payload.network, expected_chain_id: payload.expected_chain_id, rpc_port: payload.rpc_port, execution_metrics_port: payload.execution_metrics_port, consensus_metrics_port: payload.consensus_metrics_port, timeout_seconds: payload.timeout_seconds, savedAt: Date.now() };
     state.savedNodes = state.savedNodes.filter(function (item) { return item.id !== node.id; }).concat(node).slice(-SAVED_NODES_LIMIT);
     writeStorage(STORAGE_KEYS.savedNodes, state.savedNodes);
     renderSavedNodes();
@@ -681,7 +687,8 @@
     if (!node) {
       return;
     }
-    setValue(elements.host, node.host);
+    setValue(elements.rpcUrl, node.rpc_url || "");
+    setValue(elements.host, node.host || "");
     setValue(elements.network, node.network || "arc-testnet");
     setValue(elements.expectedChainId, stringifyStoredValue(node.expected_chain_id, ""));
     setValue(elements.rpcPort, stringifyStoredValue(node.rpc_port, ""));
@@ -703,7 +710,7 @@
 
   function scheduleAutoRefresh() {
     clearAutoRefreshTimer();
-    if (!state.preferences.autoRefresh || !getTrimmedValue(elements.host) || document.hidden) {
+    if (!state.preferences.autoRefresh || (!getTrimmedValue(elements.host) && !getTrimmedValue(elements.rpcUrl)) || document.hidden) {
       return;
     }
     state.autoRefreshTimer = window.setTimeout(function () { handleCheck({ source: "auto", quiet: true }); }, normalizeRefreshInterval(state.preferences.refreshInterval) * 1000);
@@ -788,11 +795,12 @@
     const consensus = snapshot.checks ? snapshot.checks.consensus_metrics || {} : {};
     return {
       targetKey: buildTargetKey(payload),
+      rpcUrl: payload.rpc_url || "",
       host: payload.host,
       network: payload.network || "arc-testnet",
-      displayHost: body.target ? body.target.display_host : payload.host,
-      resolvedHost: body.target ? body.target.resolved_host : payload.host,
-      probeMode: body.target ? body.target.probe_mode : "public",
+      displayHost: body.target ? body.target.display_host : payload.host || payload.rpc_url,
+      resolvedHost: body.target ? body.target.resolved_host : payload.host || payload.rpc_url,
+      probeMode: body.target ? body.target.probe_mode : payload.rpc_url ? "public_rpc_url" : "public_host_ports",
       generatedAt: snapshot.generated_at || new Date().toISOString(),
       generatedAtEpoch: snapshot.generated_at_epoch || Math.round(Date.now() / 1000),
       overallStatus: snapshot.overall ? snapshot.overall.status : "unknown",
@@ -831,6 +839,7 @@
 
   function buildTargetKey(payload) {
     return [
+      (payload.rpc_url || "").trim().toLowerCase(),
       (payload.host || "").trim().toLowerCase(),
       (payload.network || "arc-testnet").trim().toLowerCase(),
       stringifyKeyPart(payload.expected_chain_id, "default"),
@@ -911,7 +920,9 @@
     if (rpc.success === false) {
       cause = "The checker could not reach the selected RPC endpoint or the endpoint rejected the RPC request.";
       service = "RPC";
-      fix = "Confirm the node exposes a safe public read-only RPC or use self-host mapping for a local validator.";
+      fix = target && target.probe_mode === "public_rpc_url"
+        ? "Confirm the operator HTTPS RPC proxy is reachable, its TLS certificate is valid, and the proxy still forwards to the local Arc RPC."
+        : "Confirm the node exposes a safe public read-only RPC or use self-host mapping for a local validator.";
     } else if (rpc.chain_id_matches_expected === false) {
       cause = "The RPC responded, but the chain ID does not match the expected Arc Testnet value.";
       service = "Network / RPC";
@@ -948,6 +959,8 @@
     let banner = "";
     if (target && target.probe_mode === "local_self") {
       banner = "This result used self-host mode. The dashboard mapped the requested public IP or hostname back to local node endpoints on this same server.";
+    } else if (target && target.probe_mode === "public_rpc_url") {
+      banner = "Shared mode works with only a safe HTTPS RPC URL. Metrics remain optional unless the operator intentionally exposes or proxies them.";
     } else if (!execution.configured || !consensus.configured) {
       banner = "One or more metrics ports were left blank, so those probes were skipped on purpose. The health grade only reflects configured checks.";
     } else if (rpc.success === false) {
@@ -976,7 +989,12 @@
   function normalizeStatus(status) { return STATUS_LABELS[status] ? status : "unknown"; }
   function statusClass(status) { return "status-" + normalizeStatus(status); }
   function networkLabel(value) { return (value || "arc-testnet") === "arc-testnet" ? "Arc Testnet" : value || "Arc Testnet"; }
-  function formatProbeMode(mode) { return mode === "local_self" ? "Self-host mode" : "Public mode"; }
+  function formatProbeMode(mode) {
+    if (mode === "local_self") { return "Self-host mode"; }
+    if (mode === "public_rpc_url") { return "HTTPS RPC mode"; }
+    if (mode === "public_host_ports") { return "Host + ports mode"; }
+    return "Public mode";
+  }
   function formatLatency(value) { return typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) + " ms" : "n/a"; }
   function formatTimestamp(epochSeconds) { const date = new Date(Number(epochSeconds) * 1000); return Number.isNaN(date.getTime()) ? "Unknown" : new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(date); }
   function formatShortTimestamp(epochSeconds) { const date = new Date(Number(epochSeconds) * 1000); return Number.isNaN(date.getTime()) ? "--" : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(date); }
