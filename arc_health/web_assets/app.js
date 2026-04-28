@@ -283,6 +283,9 @@
       httpStatus: metric.httpStatus || metric.http_status || null,
       prometheusText: Boolean(metric.prometheusText || metric.prometheus_text),
       sampleCount: numericOrNull(metric.sampleCount || metric.sample_count),
+      bytesRead: numericOrNull(metric.bytesRead || metric.bytes_read),
+      truncated: Boolean(metric.truncated),
+      contentType: metric.contentType || metric.content_type || null,
       error: metric.error || null,
     };
   }
@@ -487,18 +490,14 @@
         name: "Execution metrics",
         status: response.metrics.execution.reachable ? "Reachable" : "Unreachable",
         latency: formatLatency(response.metrics.execution.latencyMs),
-        details: response.metrics.execution.reachable
-          ? "Prometheus text: " + (response.metrics.execution.prometheusText ? "yes" : "unexpected format")
-          : fallbackText(response.metrics.execution.error, "Port 9001 did not respond."),
+        details: formatMetricDetails(response.metrics.execution, "Port 9001 did not respond."),
         state: response.metrics.execution.reachable ? "healthy" : "warning",
       },
       {
         name: "Consensus metrics",
         status: response.metrics.consensus.reachable ? "Reachable" : "Unreachable",
         latency: formatLatency(response.metrics.consensus.latencyMs),
-        details: response.metrics.consensus.reachable
-          ? "Prometheus text: " + (response.metrics.consensus.prometheusText ? "yes" : "unexpected format")
-          : fallbackText(response.metrics.consensus.error, "Port 29000 did not respond."),
+        details: formatMetricDetails(response.metrics.consensus, "Port 29000 did not respond."),
         state: response.metrics.consensus.reachable ? "healthy" : "warning",
       },
     ].concat((response.portDetails || []).map(function (port) {
@@ -521,6 +520,23 @@
       "<td>" + escapeHtml(row.details) + "</td>",
       "</tr>",
     ].join("");
+  }
+
+  function formatMetricDetails(metric, fallback) {
+    if (!metric.reachable) {
+      return fallbackText(metric.error, fallback);
+    }
+
+    const details = [
+      "Prometheus text: " + (metric.prometheusText ? "yes" : "unexpected format"),
+    ];
+    if (metric.sampleCount !== null) {
+      details.push(formatInteger(metric.sampleCount) + " samples checked");
+    }
+    if (metric.truncated) {
+      details.push("large response sampled");
+    }
+    return details.join(", ");
   }
 
   function renderCharts() {

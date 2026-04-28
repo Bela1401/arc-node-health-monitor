@@ -287,6 +287,8 @@ def _check_metrics_endpoint(name: str, url: str | None, timeout_seconds: float) 
         "sample_count": None,
         "prometheus_text": None,
         "content_type": None,
+        "bytes_read": None,
+        "truncated": False,
         "error": None,
         "status": "not_configured" if not url else "pending",
     }
@@ -299,7 +301,8 @@ def _check_metrics_endpoint(name: str, url: str | None, timeout_seconds: float) 
             Request(url, headers={"Accept": "text/plain, */*", "User-Agent": USER_AGENT}, method="GET"),
             timeout_seconds,
         ) as response:
-            body = _read_limited(response, MAX_METRICS_RESPONSE_BYTES).decode("utf-8", errors="replace")
+            raw_body, truncated = _read_limited_prefix(response, MAX_METRICS_RESPONSE_BYTES)
+            body = raw_body.decode("utf-8", errors="replace")
             latency_ms = (time.perf_counter() - start) * 1000
             sample_count = sum(
                 1
@@ -307,15 +310,25 @@ def _check_metrics_endpoint(name: str, url: str | None, timeout_seconds: float) 
                 if line.strip() and not line.lstrip().startswith("#")
             )
             prometheus_text = _looks_like_prometheus_text(body)
+            success = 200 <= response.status < 300 and prometheus_text
             result.update(
                 {
-                    "success": 200 <= response.status < 300,
+                    "success": success,
                     "latency_ms": round(latency_ms, 2),
                     "http_status": response.status,
                     "sample_count": sample_count,
                     "prometheus_text": prometheus_text,
                     "content_type": response.headers.get("Content-Type"),
-                    "status": "ok" if 200 <= response.status < 300 else "http_error",
+                    "bytes_read": len(raw_body),
+                    "truncated": truncated,
+                    "status": (
+                        "ok"
+                        if success
+                        else "http_error"
+                        if not 200 <= response.status < 300
+                        else "unexpected_format"
+                    ),
+                    "error": None if success else "Response did not look like Prometheus text.",
                 }
             )
     except HTTPError as exc:
@@ -485,6 +498,13 @@ def _read_limited(response: Any, limit_bytes: int) -> bytes:
     if len(body) > limit_bytes:
         raise RuntimeError(f"Response exceeded {limit_bytes} bytes.")
     return body
+
+
+def _read_limited_prefix(response: Any, limit_bytes: int) -> tuple[bytes, bool]:
+    body = response.read(limit_bytes + 1)
+    if len(body) > limit_bytes:
+        return body[:limit_bytes], True
+    return body, False
 
 
 def _looks_like_prometheus_text(body: str) -> bool:
