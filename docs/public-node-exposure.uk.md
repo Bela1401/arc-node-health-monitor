@@ -1,188 +1,101 @@
-# Як дати shared Arc checker доступ до ноди без встановлення checker-а і без відкриття `8551`
+# Як зробити Arc-ноду видимою для shared public checker
 
-Цей гайд описує рекомендовану схему для операторів, які хочуть, щоб **спільний public checker** або **спільний Telegram checker bot** могли перевіряти їхню Arc-ноду:
+Цей гайд для операторів, які хочуть, щоб їхню Arc-ноду можна було перевірити через спільний public checker сайт або через Telegram checker bot:
 
-- без встановлення цього checker-а на своїй машині
-- без відкриття `8551`
-- без публічної експозиції сирого локального `8545`
-- без обов'язкового відкриття metrics endpoint-ів
+- **без встановлення checker-а у себе**
+- **без відкриття `8551`**
 
-## Коротко
+## Мінімально потрібне
 
-Найкраща модель така:
+Щоб public checker бачив ноду, треба експонувати принаймні:
 
-1. Arc node лишається локальною.
-2. Локальний Arc RPC слухає `127.0.0.1:8545`.
-3. Оператор піднімає **окремий HTTPS reverse proxy** на `443`.
-4. Proxy віддає назовні лише безпечний endpoint, наприклад:
+- `8545/tcp` — public RPC
 
-```text
-https://node.example.com/arc-rpc
-```
+Для повнішої перевірки можна також експонувати:
 
-5. Shared checker перевіряє саме цей URL.
+- `9001/tcp` — execution metrics
+- `29000/tcp` — consensus metrics
 
-У такій схемі:
+## Що public checker перевіряє
 
-- `8551` лишається закритим
-- `9001` і `29000` можна взагалі не відкривати
-- оператор не ставить наш checker у себе
-- shared site все одно може показувати базовий health стан ноди
+По введеному IP або hostname checker спробує:
 
-## Що checker зможе показувати в RPC-only shared mode
+- `http://NODE:8545`
+- `http://NODE:9001/metrics`
+- `http://NODE:29000/metrics`
 
-Якщо оператор дає лише безпечний HTTPS RPC endpoint, checker усе одно зможе показати:
+І покаже:
 
-- RPC reachability
-- RPC latency
-- latest observed block
-- chain progression
-- chain ID verification
+- чи reachable RPC
+- latency
+- latest block
+- chain ID
 - client version
-- peer count
-- syncing state
-- sync distance
+- чи reachable metrics endpoint-и
+- чи порти відкриті з публічного інтернету
 
-## Чого checker не побачить без додаткової експозиції
+## Що відкривати не можна
 
-Без окремих metrics URL checker не покаже:
+Не відкривати:
 
-- EL metrics reachability
-- CL metrics reachability
-- Prometheus-like endpoint state
+- `8551`
 
-Це нормально. Для shared public mode RPC-only перевірка вже дає корисний операторський мінімум.
+Це Engine API. Він не повинен бути доступний з інтернету.
 
-## Що не треба відкривати
+## Приклад firewall
 
-### Не відкривати `8551`
-
-`8551` — це Engine API. Його не можна виводити в публічний інтернет.
-
-### Не рекомендується відкривати сирий `8545` напряму
-
-Навіть якщо локальна Arc-нода вже має HTTP RPC, краще:
-
-- тримати її на `127.0.0.1`
-- а назовні віддавати лише proxy path через `https://.../arc-rpc`
-
-### Не рекомендується світити `debug`, `trace`, `txpool` публічно
-
-Для shared checker достатньо read-only RPC namespace-ів:
-
-```text
-eth,net,web3
-```
-
-## Рекомендована схема
-
-```text
-Internet
-   |
-   v
-https://node.example.com/arc-rpc
-   |
-   v
-nginx / caddy reverse proxy
-   |
-   v
-http://127.0.0.1:8545
-```
-
-Опціонально можна зробити ще:
-
-```text
-https://node.example.com/arc-el-metrics
-https://node.example.com/arc-cl-metrics
-```
-
-але це не є обов'язковим для shared mode.
-
-## Рекомендована конфігурація Arc execution RPC
-
-Якщо оператор хоче саме shared checker compatibility, практична рекомендація така:
-
-- тримати RPC на `127.0.0.1`
-- зменшити namespaces до `eth,net,web3`
-
-Приклад operator recommendation:
-
-```text
---http
---http.addr 127.0.0.1
---http.port 8545
---http.api eth,net,web3
-```
-
-Це операторська рекомендація для безпечного shared checker mode, а не заява, що Arc docs вимагають саме цей набір.
-
-## Готовий Nginx starter template
-
-У repo є окремий starter:
-
-- [deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf](../deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf)
-
-Він показує, як:
-
-- віддати лише `https://node.example.com/arc-rpc`
-- проксувати це на `127.0.0.1:8545`
-- дозволити доступ лише з IP shared checker-сервера
-
-## Якщо оператор хоче дозволити доступ тільки нашому shared checker-у
-
-Оскільки перевірка робиться **server-side**, запит до RPC proxy йтиме з IP нашого checker-сервера, а не з браузера кінцевого користувача.
-
-Тому оператор може обмежити доступ у proxy так:
-
-```text
-allow 62.238.0.104;
-deny all;
-```
-
-Це сильно безпечніше, ніж відкривати endpoint всьому інтернету.
-
-## Як перевірити, що proxy готовий
-
-Ззовні:
+### UFW
 
 ```bash
-curl -s https://node.example.com/arc-rpc \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}'
+ufw allow 8545/tcp
+ufw allow 9001/tcp
+ufw allow 29000/tcp
 ```
 
-Якщо все добре, відповідь буде схожа на:
+Якщо оператор хоче дати лише RPC:
 
-```json
-{"jsonrpc":"2.0","id":1,"result":"0x..."}
+```bash
+ufw allow 8545/tcp
 ```
 
-## Що вводити в shared checker
+## Приклад Docker port mapping
 
-На сайті або в боті оператор може передати:
-
-```text
-https://node.example.com/arc-rpc
+```bash
+-p 8545:8545
+-p 9001:9001
+-p 29000:29000
 ```
 
-Якщо окремі metrics proxy не відкриті, цього достатньо для RPC-only health mode.
+Або тільки RPC:
 
-## Якщо оператор хоче ще й public metrics
+```bash
+-p 8545:8545
+```
 
-Тоді він може окремо проксувати:
+## Що варто врахувати по безпеці
 
-- `https://node.example.com/arc-el-metrics`
-- `https://node.example.com/arc-cl-metrics`
+Public RPC краще робити обережно:
 
-Але це вже optional extension, не вимога.
+- по можливості лишати тільки read-only namespaces
+- ставити rate limits
+- ставити allowlists
+- ставити reverse proxy protection
 
-## Що я рекомендую як community default
+Якщо оператор не хоче відкривати metrics, це нормально: checker все одно зможе зробити RPC-based health check.
 
-Для shared Arc checker найкращий default такий:
+## Якщо оператор не хоче відкривати порти взагалі
 
-1. не ставити checker на машину оператора
-2. не відкривати `8551`
-3. не відкривати сирий `8545` назовні
-4. не відкривати metrics, якщо вони не потрібні
-5. дати лише безпечний HTTPS RPC proxy path
-6. по можливості обмежити доступ до цього proxy IP-адресою shared checker-сервера
+Тоді shared public checker не зможе побачити ноду.
+
+У такому випадку потрібен:
+
+- або self-host deployment цього checker-а поруч із нодою
+- або локальний CLI / Grafana / Prometheus setup
+
+## Рекомендація для community use
+
+Найздоровіша модель така:
+
+1. Відкрити `8545`, якщо потрібна перевірка через shared public checker.
+2. Відкрити `9001` і `29000` тільки якщо оператор свідомо хоче дати public metrics.
+3. Ніколи не відкривати `8551`.

@@ -9,7 +9,7 @@ Add a public Arc node checker, Grafana/Prometheus starter pack, and Telegram ope
 This contribution adds an operator-focused Arc node monitoring toolkit that can be used in two ways:
 
 1. As a local health monitor for self-hosted Arc nodes
-2. As a public-facing checker that can probe a public Arc node by IP, hostname, or a safe HTTPS RPC URL
+2. As a public-facing checker that can probe a public Arc node by IP or hostname
 
 The project includes:
 
@@ -25,18 +25,17 @@ The project includes:
 ## Why this is useful for the Arc ecosystem
 
 - Gives node operators a practical observability baseline immediately
-- Helps builders and community members verify whether a public Arc node is reachable and healthy
+- Helps builders and community members verify whether a public Arc node is reachable and healthy from the public internet
 - Turns common support/debugging steps into reusable tooling
 - Provides a visible, operator-grade contribution that can be extended over time
 
 ## Security model
 
 - The public checker blocks private, loopback, link-local, and reserved targets by default
-- The checker supports a self-host mode so operators can check the local node on the same machine without exposing RPC or metrics publicly
-- The checker now supports a shared RPC-only mode where an operator can expose only a safe HTTPS reverse proxy such as `https://node.example.com/arc-rpc`
+- The checker probes only public IPs or hostnames by default and does not auto-map them back to localhost
+- The checker runs with request timeouts, no redirect-following, and bounded metrics reads
 - The docs explicitly warn against exposing the Engine API (`8551`) to the public internet
-- The docs recommend shrinking public RPC namespaces to `eth,net,web3` instead of exposing `txpool`, `trace`, and `debug`
-- The docs also recommend IP-allowlisting the checker server on the operator-side RPC proxy whenever possible
+- The docs explain that operators must expose public RPC and optional public metrics if they want to be visible from the shared checker
 
 ## What is based on documented Arc behavior
 
@@ -71,7 +70,6 @@ References:
 - `deploy/systemd/arc-health-web.service`
 - `deploy/systemd/arc-health-telegram-bot.service`
 - `deploy/nginx/arc-health-web.nginx.conf`
-- `deploy/nginx/arc-operator-shared-rpc-proxy.nginx.conf`
 - `docs/public-node-checker.uk.md`
 - `docs/public-node-exposure.uk.md`
 - `docs/telegram-alerting.uk.md`
@@ -94,7 +92,7 @@ Validated behaviors:
 - stateful block progression tracking
 - Prometheus metric export
 - public checker SSRF protections
-- self-host mode for checking the same machine without exposing RPC publicly
+- public remote checks against `http://NODE:8545`, `http://NODE:9001/metrics`, and `http://NODE:29000/metrics`
 - Telegram alert delivery
 
 ## Suggested review framing

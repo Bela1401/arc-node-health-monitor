@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import ipaddress
 import json
@@ -15,7 +16,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 from .monitor import MonitorConfig, run_monitor
 
@@ -27,7 +27,11 @@ CONTENT_TYPES = {
     ".js": "application/javascript; charset=utf-8",
 }
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)(?!-)[A-Za-z0-9.-]+(?<!-)$")
-MISSING = object()
+DEFAULT_REMOTE_PORTS = {
+    "rpc": 8545,
+    "execution_metrics": 9001,
+    "consensus_metrics": 29000,
+}
 
 
 @dataclass(slots=True)
@@ -55,13 +59,6 @@ class ParsedTarget:
     resolved_host: str
     probe_mode: str
     monitor_config: MonitorConfig
-
-
-@dataclass(slots=True)
-class ParsedRemoteUrl:
-    url: str
-    display_host: str
-    resolved_ip: str
 
 
 class InputError(ValueError):
@@ -109,6 +106,8 @@ class ArcHealthWebApp:
         try:
             target = _parse_target_request(payload, self.config)
             snapshot = run_monitor(target.monitor_config)
+            port_details = _check_public_ports(target.resolved_host, self.config.timeout_seconds)
+            diagnostics = _build_public_diagnostics(snapshot, port_details)
         except InputError as exc:
             return HTTPStatus.BAD_REQUEST, {"error": str(exc)}
         except Exception as exc:  # pragma: no cover - defensive
@@ -117,8 +116,45 @@ class ArcHealthWebApp:
                 "details": str(exc),
             }
 
+        rpc = snapshot["checks"]["rpc"]
+        execution = snapshot["checks"]["execution_metrics"]
+        consensus = snapshot["checks"]["consensus_metrics"]
+
         return HTTPStatus.OK, {
-            "target": {
+            "target": target.display_host,
+            "mode": target.probe_mode,
+            "overall": snapshot["overall"]["status"],
+            "rpc": {
+                "reachable": bool(rpc["success"]),
+                "latencyMs": rpc["latency_ms"],
+                "blockNumber": rpc["block_number"],
+                "chainId": rpc["chain_id"],
+                "clientVersion": rpc["client_version"],
+                "peerCount": rpc["peer_count"],
+                "syncing": rpc["syncing"],
+                "syncDistance": rpc["sync_distance"],
+                "error": rpc["error"],
+            },
+            "metrics": {
+                "execution": {
+                    "reachable": bool(execution["success"]),
+                    "latencyMs": execution["latency_ms"],
+                    "httpStatus": execution["http_status"],
+                    "prometheusText": execution.get("prometheus_text"),
+                    "error": execution["error"],
+                },
+                "consensus": {
+                    "reachable": bool(consensus["success"]),
+                    "latencyMs": consensus["latency_ms"],
+                    "httpStatus": consensus["http_status"],
+                    "prometheusText": consensus.get("prometheus_text"),
+                    "error": consensus["error"],
+                },
+            },
+            "ports": {str(item["port"]): item["status"] for item in port_details},
+            "portDetails": port_details,
+            "diagnostics": diagnostics,
+            "targetDetails": {
                 "display_host": target.display_host,
                 "resolved_host": target.resolved_host,
                 "probe_mode": target.probe_mode,
@@ -276,22 +312,22 @@ def main() -> int:
         dest="self_target_aliases",
         action="append",
         default=[],
-        help="Hostname or IP that should be treated as this same server and checked through local node endpoints.",
+        help="Hostname or IP that may be checked via local self-host mode when mode=local_self is explicitly requested.",
     )
     parser.add_argument(
         "--self-rpc-url",
         default=None,
-        help="Local RPC URL to use when the requested target matches a self-target alias.",
+        help="Local RPC URL to use for explicit local self-host checks.",
     )
     parser.add_argument(
         "--self-execution-metrics-url",
         default=None,
-        help="Local EL metrics URL to use when the requested target matches a self-target alias.",
+        help="Local EL metrics URL to use for explicit local self-host checks.",
     )
     parser.add_argument(
         "--self-consensus-metrics-url",
         default=None,
-        help="Local CL metrics URL to use when the requested target matches a self-target alias.",
+        help="Local CL metrics URL to use for explicit local self-host checks.",
     )
     args = parser.parse_args()
 
@@ -325,18 +361,16 @@ def main() -> int:
 
 
 def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> ParsedTarget:
-    direct_rpc_url = _parse_optional_public_https_url(
-        payload.get("rpc_url"),
-        field_name="rpc_url",
-        allow_private_targets=web_config.allow_private_targets,
-    )
-    explicit_host = _parse_optional_host(payload.get("host"))
+    requested_mode = str(payload.get("mode") or "remote").strip().lower()
+    if requested_mode not in {"remote", "local_self"}:
+        raise InputError("mode must be either 'remote' or 'local_self'.")
+
     timeout_seconds = _parse_float(
         payload.get("timeout_seconds"),
         default=web_config.timeout_seconds,
         field_name="timeout_seconds",
         minimum=1.0,
-        maximum=15.0,
+        maximum=5.0,
     )
     network = str(payload.get("network") or web_config.network).strip() or web_config.network
     expected_chain_id = _parse_optional_int(
@@ -345,64 +379,48 @@ def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> Par
         field_name="expected_chain_id",
     )
 
-    if direct_rpc_url is not None:
-        display_host = explicit_host or direct_rpc_url.display_host
-        resolved_ip = direct_rpc_url.resolved_ip
-        probe_mode = "public_rpc_url"
-        rpc_url = direct_rpc_url.url
-        execution_metrics_url = _parse_optional_public_https_url(
-            payload.get("execution_metrics_url"),
-            field_name="execution_metrics_url",
-            allow_private_targets=web_config.allow_private_targets,
-        )
-        consensus_metrics_url = _parse_optional_public_https_url(
-            payload.get("consensus_metrics_url"),
-            field_name="consensus_metrics_url",
-            allow_private_targets=web_config.allow_private_targets,
-        )
-        execution_metrics_url = None if execution_metrics_url is None else execution_metrics_url.url
-        consensus_metrics_url = None if consensus_metrics_url is None else consensus_metrics_url.url
-    else:
-        if not explicit_host:
-            raise InputError("Enter either a public HTTPS RPC URL or a public IP or hostname.")
-        display_host = explicit_host
-        rpc_port = _parse_port(payload.get("rpc_port"), default=8545, field_name="rpc_port")
-        execution_metrics_port = _parse_optional_port(
-            payload.get("execution_metrics_port", MISSING),
-            default=9001,
-            field_name="execution_metrics_port",
-        )
-        consensus_metrics_port = _parse_optional_port(
-            payload.get("consensus_metrics_port", MISSING),
-            default=29000,
-            field_name="consensus_metrics_port",
-        )
+    if requested_mode == "remote":
+        for field_name in (
+            "rpc_url",
+            "execution_metrics_url",
+            "consensus_metrics_url",
+            "rpc_port",
+            "execution_metrics_port",
+            "consensus_metrics_port",
+        ):
+            value = payload.get(field_name)
+            if value not in {None, ""}:
+                raise InputError(
+                    "Remote public mode accepts only a public IP or hostname. "
+                    "Do not send custom URLs or ports."
+                )
+
+        display_host = _parse_target(payload.get("target", payload.get("host")))
         resolved_ip = _resolve_host(display_host, allow_private_targets=web_config.allow_private_targets)
         url_host = _url_host(resolved_ip)
-        probe_mode = "public_host_ports"
-        rpc_url = f"http://{url_host}:{rpc_port}"
-        execution_metrics_url = (
-            None if execution_metrics_port is None else f"http://{url_host}:{execution_metrics_port}/metrics"
-        )
-        consensus_metrics_url = (
-            None if consensus_metrics_port is None else f"http://{url_host}:{consensus_metrics_port}/metrics"
-        )
-
-    if _should_use_self_probe(display_host, resolved_ip, web_config):
+        rpc_url = f"http://{url_host}:{DEFAULT_REMOTE_PORTS['rpc']}"
+        execution_metrics_url = f"http://{url_host}:{DEFAULT_REMOTE_PORTS['execution_metrics']}/metrics"
+        consensus_metrics_url = f"http://{url_host}:{DEFAULT_REMOTE_PORTS['consensus_metrics']}/metrics"
+        probe_mode = "remote"
+    else:
+        display_host = _parse_target(payload.get("target", payload.get("host")))
+        resolved_ip = _resolve_host(display_host, allow_private_targets=True)
+        if not _should_use_self_probe(display_host, resolved_ip, web_config):
+            raise InputError("This target is not configured as a local self-host alias.")
         probe_mode = "local_self"
-        if web_config.self_rpc_url:
-            rpc_url = web_config.self_rpc_url
-        if execution_metrics_port is not None and web_config.self_execution_metrics_url:
-            execution_metrics_url = web_config.self_execution_metrics_url
-        if consensus_metrics_port is not None and web_config.self_consensus_metrics_url:
-            consensus_metrics_url = web_config.self_consensus_metrics_url
+        rpc_url = web_config.self_rpc_url or "http://127.0.0.1:8545"
+        execution_metrics_url = web_config.self_execution_metrics_url
+        consensus_metrics_url = web_config.self_consensus_metrics_url
 
-    target_key = hashlib.sha256(
-        f"{probe_mode}|{display_host}|{resolved_ip}|{rpc_url}|{execution_metrics_url}|{consensus_metrics_url}|{expected_chain_id}".encode(
-            "utf-8"
-        )
-    ).hexdigest()[:24]
-
+    target_key = _build_target_key(
+        probe_mode,
+        display_host,
+        resolved_ip,
+        rpc_url,
+        execution_metrics_url,
+        consensus_metrics_url,
+        expected_chain_id,
+    )
     monitor_config = MonitorConfig(
         node_name=display_host,
         network=network,
@@ -417,7 +435,6 @@ def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> Par
         metrics_output=None,
         log_checks=[],
     )
-
     return ParsedTarget(
         display_host=display_host,
         resolved_host=resolved_ip,
@@ -426,76 +443,22 @@ def _parse_target_request(payload: dict[str, Any], web_config: WebConfig) -> Par
     )
 
 
-def _parse_optional_host(value: Any) -> str | None:
-    host = str(value or "").strip()
-    if not host:
-        return None
-    return _parse_host(host)
-
-
-def _parse_host(value: Any) -> str:
-    host = str(value or "").strip()
-    if not host:
-        raise InputError("A public IP or hostname is required.")
-    if any(token in host for token in ("://", "/", "\\", "?", "#", "@")):
-        raise InputError("Enter only an IP address or hostname, not a full URL.")
-    if host.startswith("[") and host.endswith("]"):
-        host = host[1:-1]
-    return host
-
-
-def _parse_optional_public_https_url(
-    value: Any,
-    *,
-    field_name: str,
-    allow_private_targets: bool,
-) -> ParsedRemoteUrl | None:
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-
-    parsed = urlsplit(raw)
-    if parsed.scheme.lower() != "https":
-        raise InputError(f"{field_name} must be a full https:// URL.")
-    if not parsed.hostname:
-        raise InputError(f"{field_name} must include a hostname.")
-    if parsed.username or parsed.password:
-        raise InputError(f"{field_name} must not include user credentials.")
-    if parsed.query or parsed.fragment:
-        raise InputError(f"{field_name} must not include query strings or fragments.")
-
-    normalized_host = parsed.hostname
-    resolved_ip = _resolve_host(normalized_host, allow_private_targets=allow_private_targets)
-    normalized_netloc = _url_host(normalized_host)
-    if parsed.port is not None:
-        normalized_netloc = f"{normalized_netloc}:{parsed.port}"
-    normalized_path = parsed.path or "/"
-
-    return ParsedRemoteUrl(
-        url=urlunsplit(("https", normalized_netloc, normalized_path, "", "")),
-        display_host=normalized_host,
-        resolved_ip=resolved_ip,
-    )
-
-
-def _parse_port(value: Any, *, default: int, field_name: str) -> int:
-    if value in {None, ""}:
-        return default
-    try:
-        port = int(value)
-    except (TypeError, ValueError) as exc:
-        raise InputError(f"{field_name} must be a valid TCP port.") from exc
-    if not 1 <= port <= 65535:
-        raise InputError(f"{field_name} must be between 1 and 65535.")
-    return port
-
-
-def _parse_optional_port(value: Any, *, default: int | None, field_name: str) -> int | None:
-    if value is MISSING:
-        return default
-    if value in {None, ""}:
-        return None
-    return _parse_port(value, default=default or 0, field_name=field_name)
+def _parse_target(value: Any) -> str:
+    target = str(value or "").strip()
+    if not target:
+        raise InputError("A public Arc node IP or hostname is required.")
+    if any(token in target for token in ("://", "/", "\\", "?", "#", "@")):
+        raise InputError("Enter only a public IP or hostname, not a full URL.")
+    if target.startswith("[") and target.endswith("]"):
+        target = target[1:-1]
+    if ":" in target:
+        try:
+            ipaddress.ip_address(target)
+        except ValueError as exc:
+            raise InputError(
+                "Enter only a bare hostname or IP. Custom ports and URL fragments are not allowed."
+            ) from exc
+    return target
 
 
 def _parse_optional_int(value: Any, *, default: int | None, field_name: str) -> int | None:
@@ -565,8 +528,206 @@ def _validate_ip(value: ipaddress._BaseAddress, *, allow_private_targets: bool) 
     if not value.is_global:
         raise InputError(
             "This public checker only allows public IPs or hostnames that resolve to public IPs. "
-            "Private, loopback, link-local, and reserved ranges are blocked by default."
+            "Private, loopback, link-local, multicast, and reserved ranges are blocked."
         )
+
+
+def _build_target_key(*parts: Any) -> str:
+    payload = "::".join("" if part is None else str(part) for part in parts)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+
+
+def _check_public_ports(host: str, timeout_seconds: float) -> list[dict[str, Any]]:
+    return [
+        _probe_tcp_port(host, port, timeout_seconds)
+        for port in (
+            DEFAULT_REMOTE_PORTS["rpc"],
+            DEFAULT_REMOTE_PORTS["execution_metrics"],
+            DEFAULT_REMOTE_PORTS["consensus_metrics"],
+        )
+    ]
+
+
+def _probe_tcp_port(host: str, port: int, timeout_seconds: float) -> dict[str, Any]:
+    start = time.perf_counter()
+    try:
+        with socket.create_connection((host, port), timeout=timeout_seconds):
+            latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            return {
+                "port": port,
+                "status": "open",
+                "latencyMs": latency_ms,
+                "error": None,
+            }
+    except socket.timeout:
+        return {
+            "port": port,
+            "status": "timeout",
+            "latencyMs": None,
+            "error": "Connection timed out.",
+        }
+    except ConnectionRefusedError:
+        return {
+            "port": port,
+            "status": "connection_refused",
+            "latencyMs": None,
+            "error": "Connection refused.",
+        }
+    except OSError as exc:
+        if exc.errno == errno.ECONNREFUSED:
+            status = "connection_refused"
+        elif exc.errno in {errno.ETIMEDOUT, errno.EHOSTUNREACH, errno.ENETUNREACH}:
+            status = "timeout"
+        else:
+            status = "closed"
+        return {
+            "port": port,
+            "status": status,
+            "latencyMs": None,
+            "error": str(exc),
+        }
+
+
+def _build_public_diagnostics(
+    snapshot: dict[str, Any],
+    port_details: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    diagnostics: list[dict[str, str]] = []
+    rpc = snapshot["checks"]["rpc"]
+    execution = snapshot["checks"]["execution_metrics"]
+    consensus = snapshot["checks"]["consensus_metrics"]
+    block = snapshot["block_observation"]
+    port_by_number = {item["port"]: item for item in port_details}
+
+    if rpc["success"] is False:
+        rpc_port = port_by_number.get(DEFAULT_REMOTE_PORTS["rpc"])
+        diagnostics.append(
+            _diagnostic(
+                severity="critical",
+                title="RPC port 8545 is not publicly reachable",
+                message=_port_message(
+                    rpc_port,
+                    "The checker could not complete JSON-RPC calls against the submitted node.",
+                ),
+                suggested_fix=(
+                    "Check firewall rules, Docker port mapping, the RPC bind address, and confirm the node exposes "
+                    "a public read-only RPC endpoint."
+                ),
+                affected_service="RPC",
+            )
+        )
+
+    if rpc["success"] and block["progressing"] is False:
+        diagnostics.append(
+            _diagnostic(
+                severity="warning",
+                title="RPC is reachable, but block progression is not detected",
+                message=(
+                    "The checker reached the RPC endpoint and read the latest block, but block height did not move "
+                    "within the configured stall threshold."
+                ),
+                suggested_fix=(
+                    "Check sync status, consensus connectivity, peer health, and compare the latest block height "
+                    "with a trusted Arc RPC."
+                ),
+                affected_service="Sync / RPC",
+            )
+        )
+
+    if rpc["success"] and rpc.get("chain_id_matches_expected") is False:
+        diagnostics.append(
+            _diagnostic(
+                severity="critical",
+                title="RPC chain ID does not match Arc Testnet",
+                message=(
+                    f"Expected chain ID {snapshot['config']['expected_chain_id']}, but the public endpoint returned "
+                    f"{rpc.get('chain_id')}."
+                ),
+                suggested_fix="Confirm the operator submitted an Arc Testnet RPC endpoint and not another EVM chain.",
+                affected_service="RPC / Network",
+            )
+        )
+
+    if execution["configured"] and execution["success"] is False:
+        execution_port = port_by_number.get(DEFAULT_REMOTE_PORTS["execution_metrics"])
+        diagnostics.append(
+            _diagnostic(
+                severity="warning",
+                title="Execution metrics unreachable",
+                message=_port_message(
+                    execution_port,
+                    "The execution metrics endpoint did not respond with public Prometheus data.",
+                ),
+                suggested_fix=(
+                    "Expose port 9001 if public metrics are intended, verify the metrics service is enabled, and "
+                    "check firewall or container port publishing."
+                ),
+                affected_service="Execution metrics",
+            )
+        )
+
+    if consensus["configured"] and consensus["success"] is False:
+        consensus_port = port_by_number.get(DEFAULT_REMOTE_PORTS["consensus_metrics"])
+        diagnostics.append(
+            _diagnostic(
+                severity="warning",
+                title="Consensus metrics unreachable",
+                message=_port_message(
+                    consensus_port,
+                    "The consensus metrics endpoint did not respond with public Prometheus data.",
+                ),
+                suggested_fix=(
+                    "Expose port 29000 if public metrics are intended, verify the consensus metrics service is "
+                    "enabled, and check firewall or container port publishing."
+                ),
+                affected_service="Consensus metrics",
+            )
+        )
+
+    if not diagnostics:
+        diagnostics.append(
+            _diagnostic(
+                severity="healthy",
+                title="Node public endpoints look healthy",
+                message=(
+                    "RPC and the configured public metrics endpoints responded successfully, and the latest block "
+                    "looks current from the public internet."
+                ),
+                suggested_fix="No immediate action required. Keep monitoring for latency drift or sync stalls.",
+                affected_service="All services",
+            )
+        )
+    return diagnostics
+
+
+def _diagnostic(
+    *,
+    severity: str,
+    title: str,
+    message: str,
+    suggested_fix: str,
+    affected_service: str,
+) -> dict[str, str]:
+    return {
+        "severity": severity,
+        "title": title,
+        "message": message,
+        "suggestedFix": suggested_fix,
+        "affectedService": affected_service,
+    }
+
+
+def _port_message(port_detail: dict[str, Any] | None, fallback: str) -> str:
+    if not port_detail:
+        return fallback
+    status = port_detail["status"]
+    if status == "open":
+        return fallback
+    if status == "connection_refused":
+        return f"Port {port_detail['port']} is reachable at the TCP level but refused the connection."
+    if status == "timeout":
+        return f"Port {port_detail['port']} timed out from the public internet."
+    return f"Port {port_detail['port']} appears closed or unreachable from the public internet."
 
 
 def _url_host(host: str) -> str:

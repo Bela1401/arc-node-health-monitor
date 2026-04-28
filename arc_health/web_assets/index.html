@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Arc Node Public Checker Dashboard</title>
+    <title>Arc Node Public Checker</title>
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -13,7 +13,7 @@
           <div class="brand-mark">A</div>
           <div class="brand-copy">
             <span class="brand-eyebrow">Arc operator UI</span>
-            <strong>Node Checker</strong>
+            <strong>Public Checker</strong>
           </div>
         </div>
 
@@ -29,13 +29,13 @@
         <section class="sidebar-card">
           <div class="card-heading">
             <div>
-              <p class="section-label">Security notice</p>
-              <h2>Public checker scope</h2>
+              <p class="section-label">Remote public check</p>
+              <h2>Checker scope</h2>
             </div>
           </div>
           <p class="sidebar-note">
-            Recommended shared mode uses a safe HTTPS RPC URL on port 443. Operators do not need to expose 8551 or
-            install this checker on their own server to use the shared site.
+            This checker tests public endpoints exposed by the submitted node IP or hostname. It never uses
+            localhost mapping unless an advanced local mode is explicitly enabled outside the public UI.
           </p>
         </section>
       </aside>
@@ -50,7 +50,10 @@
             </button>
             <div>
               <p class="section-label">Arc node health monitor</p>
-              <h1>Public checker dashboard</h1>
+              <h1>Arc Node Public Checker</h1>
+              <p class="topbar-subtitle">
+                Enter your Arc node public IP or hostname to test RPC, metrics, and health remotely.
+              </p>
               <div class="topbar-meta">
                 <span id="header-target" class="meta-chip">No target selected</span>
                 <span id="header-network" class="meta-chip">Arc Testnet</span>
@@ -82,68 +85,37 @@
               <section class="panel control-panel">
                 <div class="card-heading">
                   <div>
-                    <p class="section-label">Target node</p>
+                    <p class="section-label">Remote public check</p>
                     <h3>Run a check</h3>
                   </div>
-                  <span class="soft-badge" id="control-probe-mode">Public mode</span>
+                  <span class="soft-badge" id="control-probe-mode">Remote public check</span>
                 </div>
 
                 <form id="health-form" class="control-form">
                   <div class="mode-callout">
-                    <span class="mini-label">Recommended shared mode</span>
+                    <span class="mini-label">Remote mode notice</span>
                     <p>
-                      Paste a safe <strong>HTTPS RPC URL</strong> such as
-                      <code>https://node.example.com/arc-rpc</code>. Use the legacy host and port fields only when an
-                      operator intentionally exposes raw public endpoints.
+                      Remote mode checks only publicly reachable endpoints. If your RPC or metrics ports are private,
+                      the checker may show them as unreachable even if your node is working locally.
                     </p>
                   </div>
 
                   <div class="form-grid">
                     <label class="field field-span-2">
-                      <span>Public HTTPS RPC URL (recommended)</span>
-                      <input id="rpc_url" name="rpc_url" type="url" placeholder="https://node.example.com/arc-rpc" />
+                      <span>Target public IP or hostname</span>
+                      <input id="target" name="target" type="text" placeholder="62.238.0.104 or node.example.com" />
                     </label>
 
-                    <label class="field field-span-2">
-                      <span>Public IP or hostname (legacy / advanced)</span>
-                      <input id="host" name="host" type="text" placeholder="203.0.113.24 or node.example.com" />
-                    </label>
-
-                    <label class="field">
+                    <div class="field static-field">
                       <span>Network label</span>
-                      <input id="network" name="network" type="text" value="arc-testnet" />
-                    </label>
+                      <div class="static-field-value">Arc Testnet</div>
+                    </div>
 
-                    <label class="field">
-                      <span>Expected chain ID</span>
-                      <input id="expected_chain_id" name="expected_chain_id" type="number" value="5042002" />
-                    </label>
-
-                    <label class="field">
-                      <span>RPC port</span>
-                      <input id="rpc_port" name="rpc_port" type="number" value="8545" />
-                    </label>
-
-                    <label class="field">
-                      <span>Execution metrics port</span>
-                      <input id="execution_metrics_port" name="execution_metrics_port" type="number" value="9001" />
-                    </label>
-
-                    <label class="field">
-                      <span>Consensus metrics port</span>
-                      <input id="consensus_metrics_port" name="consensus_metrics_port" type="number" value="29000" />
-                    </label>
-
-                    <label class="field">
-                      <span>Timeout (seconds)</span>
-                      <input id="timeout_seconds" name="timeout_seconds" type="number" min="1" max="15" step="0.5" value="5" />
-                    </label>
+                    <div class="field static-field">
+                      <span>Checked ports</span>
+                      <div class="static-field-value">8545 / 9001 / 29000</div>
+                    </div>
                   </div>
-
-                  <p class="field-hint control-note">
-                    Leave metrics ports blank unless the operator intentionally exposes public metrics. The shared
-                    checker never requires port 8551.
-                  </p>
 
                   <div class="toolbar-grid">
                     <div class="toolbar-card">
@@ -189,7 +161,7 @@
                 </div>
 
                 <div id="diagnostic-empty" class="empty-panel">
-                  Run a node check to generate probable cause, severity, affected service, and suggested next steps.
+                  Run a node check to generate public reachability diagnostics, likely causes, and suggested fixes.
                 </div>
 
                 <div id="diagnostic-panel" class="diagnostic-grid hidden">
@@ -213,7 +185,7 @@
                       <strong id="diagnostic-fix">-</strong>
                     </div>
                     <div class="diagnostic-meta-card">
-                      <span class="mini-label">Probe mode</span>
+                      <span class="mini-label">Mode</span>
                       <strong id="diagnostic-probe-mode">-</strong>
                     </div>
                   </div>
@@ -294,7 +266,7 @@
                         <th>Status</th>
                         <th>HTTP</th>
                         <th>Latency</th>
-                        <th>Samples</th>
+                        <th>Format</th>
                         <th>Details</th>
                       </tr>
                     </thead>
@@ -311,7 +283,7 @@
                   </div>
                 </div>
                 <dl class="detail-list detail-list-wide">
-                  <div><dt>Submitted host</dt><dd id="target-display-host">-</dd></div>
+                  <div><dt>Submitted target</dt><dd id="target-display-host">-</dd></div>
                   <div><dt>Resolved IP</dt><dd id="target-resolved-host">-</dd></div>
                   <div><dt>Probe mode</dt><dd id="target-probe-mode">-</dd></div>
                   <div><dt>RPC URL</dt><dd id="target-rpc-url">-</dd></div>
@@ -351,7 +323,7 @@
                     <div class="summary-card">
                       <span class="mini-label">Active notes</span>
                       <ul id="notes-list" class="notes-list">
-                        <li>No warnings or critical notes yet.</li>
+                        <li>No diagnostics yet.</li>
                       </ul>
                     </div>
                   </div>
@@ -389,7 +361,7 @@
             <div class="section-header">
               <div>
                 <p class="section-label">Settings</p>
-                <h2>Operator preferences and maintenance</h2>
+                <h2>Saved nodes and operator guidance</h2>
               </div>
             </div>
 
@@ -397,31 +369,61 @@
               <section class="panel">
                 <div class="card-heading">
                   <div>
-                    <p class="section-label">Storage</p>
-                    <h3>Browser state</h3>
+                    <p class="section-label">Saved nodes</p>
+                    <h3>Quick load</h3>
                   </div>
                 </div>
                 <p class="muted-copy">
-                  This dashboard stores recent history and saved nodes in browser localStorage so the charts can keep
-                  updating across checks without changing the backend API.
+                  Save frequently checked public targets in browser localStorage, then reload them here with one click.
                 </p>
+                <div id="saved-nodes-empty" class="empty-panel">No saved nodes yet. Save one from the control panel.</div>
+                <div id="saved-nodes-list" class="saved-nodes-list"></div>
                 <div class="settings-actions">
                   <button id="clear-history-button" class="secondary-button" type="button">Clear history</button>
                   <button id="clear-saved-nodes-button" class="secondary-button" type="button">Clear saved nodes</button>
                 </div>
               </section>
 
-              <section class="panel">
+              <section class="panel docs-panel">
                 <div class="card-heading">
                   <div>
-                    <p class="section-label">Scope</p>
-                    <h3>Shared site expectations</h3>
+                    <p class="section-label">How to make your node checkable</p>
+                    <h3>Public exposure requirements</h3>
                   </div>
                 </div>
+
                 <p class="muted-copy">
-                  The cleanest shared-site setup is a read-only HTTPS RPC URL on 443, usually behind nginx or caddy.
-                  Metrics remain optional, and operators do not need to expose 8551 to use the checker.
+                  To be visible in this public checker, the operator must expose these public TCP endpoints:
                 </p>
+
+                <ul class="notes-list">
+                  <li>RPC: <code>8545</code></li>
+                  <li>Execution metrics: <code>9001</code></li>
+                  <li>Consensus metrics: <code>29000</code></li>
+                </ul>
+
+                <div class="docs-grid">
+                  <div class="summary-card">
+                    <span class="mini-label">Example firewall</span>
+                    <pre class="mini-code">ufw allow 8545/tcp
+ufw allow 9001/tcp
+ufw allow 29000/tcp</pre>
+                  </div>
+
+                  <div class="summary-card">
+                    <span class="mini-label">Example Docker ports</span>
+                    <pre class="mini-code">-p 8545:8545
+-p 9001:9001
+-p 29000:29000</pre>
+                  </div>
+                </div>
+
+                <div class="diagnostic-banner">
+                  <p>
+                    Only expose endpoints if you understand the security implications. For public RPC, consider rate
+                    limits, firewall allowlists, or reverse proxy protection. Never expose Engine API port 8551.
+                  </p>
+                </div>
               </section>
             </div>
           </section>

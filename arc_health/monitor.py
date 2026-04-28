@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 PRIMARY_CHECKS = ("rpc", "execution_metrics", "consensus_metrics")
@@ -20,6 +20,14 @@ STATUS_CODE_BY_NAME = {
     "warning": 1,
     "healthy": 2,
 }
+USER_AGENT = "arc-health-monitor/0.1"
+MAX_RPC_RESPONSE_BYTES = 262_144
+MAX_METRICS_RESPONSE_BYTES = 524_288
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        return None
 
 
 @dataclass(slots=True)
@@ -277,6 +285,8 @@ def _check_metrics_endpoint(name: str, url: str | None, timeout_seconds: float) 
         "latency_ms": None,
         "http_status": None,
         "sample_count": None,
+        "prometheus_text": None,
+        "content_type": None,
         "error": None,
         "status": "not_configured" if not url else "pending",
     }
@@ -285,20 +295,26 @@ def _check_metrics_endpoint(name: str, url: str | None, timeout_seconds: float) 
 
     start = time.perf_counter()
     try:
-        with urlopen(url, timeout=timeout_seconds) as response:
-            body = response.read().decode("utf-8", errors="replace")
+        with _open_request(
+            Request(url, headers={"Accept": "text/plain, */*", "User-Agent": USER_AGENT}, method="GET"),
+            timeout_seconds,
+        ) as response:
+            body = _read_limited(response, MAX_METRICS_RESPONSE_BYTES).decode("utf-8", errors="replace")
             latency_ms = (time.perf_counter() - start) * 1000
             sample_count = sum(
                 1
                 for line in body.splitlines()
                 if line.strip() and not line.lstrip().startswith("#")
             )
+            prometheus_text = _looks_like_prometheus_text(body)
             result.update(
                 {
                     "success": 200 <= response.status < 300,
                     "latency_ms": round(latency_ms, 2),
                     "http_status": response.status,
                     "sample_count": sample_count,
+                    "prometheus_text": prometheus_text,
+                    "content_type": response.headers.get("Content-Type"),
                     "status": "ok" if 200 <= response.status < 300 else "http_error",
                 }
             )
@@ -355,10 +371,9 @@ def _check_rpc(config: MonitorConfig) -> dict[str, Any]:
                 "status": "ok",
             }
         )
-        if config.expected_chain_id is not None:
-            chain_id_response = _post_json_rpc(config.rpc_url, "eth_chainId", [], config.timeout_seconds)
-            chain_id = int(chain_id_response["result"], 16)
-            result["chain_id"] = chain_id
+        chain_id = _fetch_chain_id(config.rpc_url, config.timeout_seconds)
+        result["chain_id"] = chain_id
+        if config.expected_chain_id is not None and chain_id is not None:
             result["chain_id_matches_expected"] = chain_id == config.expected_chain_id
 
         client_version_response = _try_post_json_rpc(
@@ -417,13 +432,13 @@ def _post_json_rpc(url: str, method: str, params: list[Any], timeout_seconds: fl
     request = Request(
         url,
         data=payload,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": USER_AGENT},
         method="POST",
     )
-    with urlopen(request, timeout=timeout_seconds) as response:
+    with _open_request(request, timeout_seconds) as response:
         if response.status < 200 or response.status >= 300:
             raise RuntimeError(f"RPC returned HTTP {response.status}")
-        data = json.loads(response.read().decode("utf-8"))
+        data = json.loads(_read_limited(response, MAX_RPC_RESPONSE_BYTES).decode("utf-8"))
     if "error" in data:
         raise RuntimeError(str(data["error"]))
     return data
@@ -439,6 +454,47 @@ def _try_post_json_rpc(
         return _post_json_rpc(url, method, params, timeout_seconds)
     except Exception:
         return None
+
+
+def _fetch_chain_id(url: str, timeout_seconds: float) -> int | None:
+    eth_chain_id_response = _try_post_json_rpc(url, "eth_chainId", [], timeout_seconds)
+    eth_chain_id_value = eth_chain_id_response.get("result") if eth_chain_id_response else None
+    if isinstance(eth_chain_id_value, str):
+        try:
+            return int(eth_chain_id_value, 16)
+        except ValueError:
+            return None
+
+    net_version_response = _try_post_json_rpc(url, "net_version", [], timeout_seconds)
+    net_version_value = net_version_response.get("result") if net_version_response else None
+    if isinstance(net_version_value, str):
+        try:
+            return int(net_version_value)
+        except ValueError:
+            return None
+    return None
+
+
+def _open_request(request: Request, timeout_seconds: float):
+    opener = build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=timeout_seconds)
+
+
+def _read_limited(response: Any, limit_bytes: int) -> bytes:
+    body = response.read(limit_bytes + 1)
+    if len(body) > limit_bytes:
+        raise RuntimeError(f"Response exceeded {limit_bytes} bytes.")
+    return body
+
+
+def _looks_like_prometheus_text(body: str) -> bool:
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    if not lines:
+        return False
+    if any(line.startswith("# HELP ") or line.startswith("# TYPE ") for line in lines[:20]):
+        return True
+    metric_pattern = re.compile(r"^[A-Za-z_:][A-Za-z0-9_:]*(\{[^}]*\})?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$")
+    return any(metric_pattern.match(line) for line in lines[:80] if not line.startswith("#"))
 
 
 def _parse_hex_maybe(value: Any) -> int | None:

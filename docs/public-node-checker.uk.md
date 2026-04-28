@@ -1,127 +1,93 @@
-# Public Arc node checker: shared site і self-host mode
+# Public Arc node checker: remote public mode
 
-Цей web UI дозволяє перевіряти Arc node через браузер. Тепер у нього є два основні режими.
+Цей web UI дозволяє будь-якому Arc-оператору зайти на публічний сайт, ввести **public IP** або **hostname** своєї ноди й отримати віддалену перевірку стану ноди.
 
-## 1. Recommended shared mode: HTTPS RPC URL
+## Що саме перевіряє public checker
 
-Найкращий режим для інших операторів:
+За замовчуванням checker будує такі endpoint-и:
 
-- оператор **не встановлює** наш checker у себе
-- оператор **не відкриває `8551`**
-- оператор може **не відкривати metrics взагалі**
-- оператор дає лише безпечний endpoint на кшталт:
+- `http://TARGET:8545`
+- `http://TARGET:9001/metrics`
+- `http://TARGET:29000/metrics`
 
-```text
-https://node.example.com/arc-rpc
-```
+Далі він:
 
-У формі checker-а це тепер рекомендоване поле:
+- виконує JSON-RPC запити `eth_blockNumber`, `eth_chainId` і `web3_clientVersion`
+- міряє latency
+- перевіряє, чи росте block height
+- перевіряє, чи metrics endpoint-и доступні з інтернету
+- перевіряє TCP-доступність портів `8545`, `9001` і `29000`
 
-- `Public HTTPS RPC URL (recommended)`
+## Що checker показує в UI
 
-У цьому режимі сайт покаже:
-
+- overall health
 - RPC reachability
-- RPC latency
-- latest block
-- chain progression
-- chain ID check
+- block height
+- chain ID
 - client version
-- peer count
-- sync distance / syncing state
+- execution metrics reachability
+- consensus metrics reachability
+- public port status
+- diagnostics з probable cause і suggested fix
 
-## 2. Legacy / advanced mode: host + ports
+## Важливе обмеження
 
-Старий режим теж лишається:
+Public checker бачить **лише публічно доступні endpoint-и**.
 
-- вводиш public IP або hostname
-- checker сам підставляє порти
+Якщо оператор тримає:
 
-Типовий набір:
+- RPC на `127.0.0.1:8545`
+- execution metrics на `127.0.0.1:9001`
+- consensus metrics на `127.0.0.1:29000`
 
-- RPC `8545`
-- EL metrics `9001`
-- CL metrics `29000`
+то public checker покаже їх як `unreachable`, навіть якщо локально нода працює нормально.
 
-Це зручно лише тоді, коли оператор свідомо експонує сирі порти або public metrics.
+## Що не робить checker
 
-## 3. Self-host mode
+Public checker **не**:
 
-Якщо checker і Arc node крутяться на одній машині, можна не відкривати порти назовні взагалі.
+- мапить введений public IP назад у `localhost`
+- не вимагає встановлення checker-а на машину оператора
+- не вимагає відкривати `8551`
 
-Тоді `arc-health-web` працює через:
+`8551` — Engine API. Його не можна відкривати у публічний інтернет.
 
-- `--self-target-alias`
-- `--self-rpc-url`
-- `--self-execution-metrics-url`
-- `--self-consensus-metrics-url`
-
-І відображає локальну ноду через `127.0.0.1`.
-
-## Що бачить shared site
-
-Shared site працює server-side. Це означає:
-
-- браузер користувача не ходить прямо в RPC
-- checker сервер сам робить probe
-- якщо endpoint не доступний із сервера checker-а, сайт його не побачить
-
-## Що checker не вимагає
-
-Для рекомендованого shared mode checker **не вимагає**:
-
-- `8551`
-- public `9001`
-- public `29000`
-- self-host інсталяції checker-а на машині оператора
-
-## Що site очікує як input
-
-### Recommended
-
-```text
-https://node.example.com/arc-rpc
-```
-
-### Legacy
-
-```text
-203.0.113.24
-```
-
-або
-
-```text
-node.example.com
-```
-
-## Security model
-
-Public checker за замовчуванням:
-
-- блокує private IP ranges
-- блокує loopback
-- блокує reserved ranges
-
-Це зроблено, щоб зменшити SSRF-ризики на shared public deployment.
-
-## Локальний запуск
+## Як запустити checker локально
 
 ```bash
 python -m pip install -e .
 arc-health-web --host 127.0.0.1 --port 8080
 ```
 
-Потім відкриваєш:
+Потім відкрити:
 
 - `http://127.0.0.1:8080`
 
-## Production-ish запуск
+## Що треба іншим операторам, щоб їхня нода перевірялась
+
+Щоб shared public site міг побачити чужу Arc-ноду, оператор повинен експонувати:
+
+- RPC: `8545`
+- execution metrics: `9001`
+- consensus metrics: `29000`
+
+Якщо metrics не потрібні публічно, можна відкрити лише `8545`, але тоді checker покаже тільки RPC-based health, а metrics-блоки будуть `unreachable`.
+
+## Security note
+
+Відкривати public RPC і metrics варто тільки якщо оператор розуміє наслідки:
+
+- бажано ставити rate limits
+- бажано ставити firewall allowlists
+- бажано тримати лише read-only namespaces
+- `8551` не відкривати ніколи
+
+## Деплой у production
 
 Рекомендована схема:
 
 - `arc-health-web` слухає `127.0.0.1:8080`
-- зовні стоїть `nginx`
+- зверху стоїть `nginx`
 - домен і TLS живуть на proxy layer
 
 Готові файли:
@@ -129,15 +95,7 @@ arc-health-web --host 127.0.0.1 --port 8080
 - [deploy/systemd/arc-health-web.service](../deploy/systemd/arc-health-web.service)
 - [deploy/nginx/arc-health-web.nginx.conf](../deploy/nginx/arc-health-web.nginx.conf)
 
-## Документація для інших операторів
-
-Якщо ти хочеш, щоб shared site міг перевіряти **чужу** Arc-ноду без встановлення checker-а на ній, дивись окремий гайд:
-
-- [public-node-exposure.uk.md](./public-node-exposure.uk.md)
-
-Там описана рекомендована схема через безпечний HTTPS RPC proxy.
-
-## Домен і TLS для самого checker-а
+## Домен і TLS
 
 Окремий гайд:
 
