@@ -24,16 +24,19 @@ This project deliberately avoids assuming undocumented Arc-native Prometheus met
 
 Start from [examples/arc-node-health.example.json](./examples/arc-node-health.example.json).
 
-For a Linux-oriented production example and a step-by-step Ukrainian setup guide, see:
+For production setup, public checker deployment, and contribution notes, see:
 
 - [examples/arc-node-health.production.example.json](./examples/arc-node-health.production.example.json)
-- [docs/production-setup.uk.md](./docs/production-setup.uk.md)
-- [docs/telegram-alerting.uk.md](./docs/telegram-alerting.uk.md)
-- [docs/telegram-bot-checker.uk.md](./docs/telegram-bot-checker.uk.md)
-- [docs/public-node-checker.uk.md](./docs/public-node-checker.uk.md)
-- [docs/public-node-exposure.uk.md](./docs/public-node-exposure.uk.md)
-- [docs/domain-deploy.uk.md](./docs/domain-deploy.uk.md)
+- [docs/arc-node-install.md](./docs/arc-node-install.md)
+- [docs/production-setup.md](./docs/production-setup.md)
+- [docs/deploy-monitor-to-server.md](./docs/deploy-monitor-to-server.md)
+- [docs/telegram-alerting.md](./docs/telegram-alerting.md)
+- [docs/telegram-bot-checker.md](./docs/telegram-bot-checker.md)
+- [docs/public-node-checker.md](./docs/public-node-checker.md)
+- [docs/public-node-exposure.md](./docs/public-node-exposure.md)
+- [docs/domain-deploy.md](./docs/domain-deploy.md)
 - [docs/arc-contribution-pr-draft.md](./docs/arc-contribution-pr-draft.md)
+- [docs/community-post-draft.md](./docs/community-post-draft.md)
 
 ### 2. Run the monitor
 
@@ -133,6 +136,7 @@ The public checker:
 - tests TCP port reachability for `8545`, `9001`, and `29000`
 - rejects private, loopback, link-local, and reserved targets by default for SSRF safety
 - disables redirect-following and limits response sizes on remote probes
+- handles large Prometheus `/metrics` responses by sampling a bounded prefix and marking them as truncated instead of treating size alone as failure
 
 Default public-mode input:
 
@@ -145,9 +149,35 @@ This lets another operator use the shared checker **without installing this proj
 
 Important: the shared checker can only see endpoints that are publicly reachable from the internet. If an operator keeps RPC or metrics bound to `127.0.0.1`, the public checker will show those endpoints as unreachable even if the local node is healthy.
 
-See [docs/public-node-checker.uk.md](./docs/public-node-checker.uk.md) for deployment notes.
-See [docs/public-node-exposure.uk.md](./docs/public-node-exposure.uk.md) for what other node operators must expose if they want to be checkable from a shared public site.
-See [docs/domain-deploy.uk.md](./docs/domain-deploy.uk.md) for moving the checker from an IP to a TLS-enabled domain.
+To make a node visible to the public checker, operators may expose:
+
+```bash
+ufw allow 8545/tcp
+ufw allow 9001/tcp
+ufw allow 29000/tcp
+ufw status
+```
+
+For systemd-based Arc node installs, verify bind addresses with:
+
+```bash
+ss -lntp | grep -E ':8545|:9001|:29000|:8551|:31000'
+```
+
+Expected public-checkable state:
+
+```text
+0.0.0.0:8545
+0.0.0.0:9001
+0.0.0.0:29000
+127.0.0.1:8551
+```
+
+Never expose `8551`. It is the Engine API and should stay private.
+
+See [docs/public-node-checker.md](./docs/public-node-checker.md) for deployment notes.
+See [docs/public-node-exposure.md](./docs/public-node-exposure.md) for what other node operators must expose if they want to be checkable from a shared public site.
+See [docs/domain-deploy.md](./docs/domain-deploy.md) for moving the checker from an IP to a TLS-enabled domain.
 
 ## Telegram Checker Bot
 
@@ -178,14 +208,14 @@ Run it locally:
 arc-health-telegram-bot --bot-token-file /etc/arc-health-bot/telegram-bot-token --clear-webhook-on-start
 ```
 
-See [docs/telegram-bot-checker.uk.md](./docs/telegram-bot-checker.uk.md) for the self-host setup guide.
+See [docs/telegram-bot-checker.md](./docs/telegram-bot-checker.md) for the self-host setup guide.
 
 ## Telegram Alerting
 
 For Telegram delivery, the repository now includes:
 
 - [observability/alertmanager/alertmanager.telegram.example.yml](./observability/alertmanager/alertmanager.telegram.example.yml)
-- [docs/telegram-alerting.uk.md](./docs/telegram-alerting.uk.md)
+- [docs/telegram-alerting.md](./docs/telegram-alerting.md)
 
 Note: older packaged Alertmanager builds such as `0.26` may require `chat_id` directly in YAML even though newer docs also show `chat_id_file`.
 
@@ -263,13 +293,16 @@ Run the monitor every 30 to 60 seconds with your scheduler of choice. Keep the P
 - [arc_health/prometheus.py](./arc_health/prometheus.py): Prometheus rendering
 - [arc_health/web.py](./arc_health/web.py): public web checker server
 - [arc_health/telegram_bot.py](./arc_health/telegram_bot.py): self-hostable Telegram checker bot
-- [docs/production-setup.uk.md](./docs/production-setup.uk.md): Ukrainian production setup guide
-- [docs/public-node-checker.uk.md](./docs/public-node-checker.uk.md): Ukrainian public checker deployment guide
-- [docs/public-node-exposure.uk.md](./docs/public-node-exposure.uk.md): Ukrainian guide for making a node reachable from a shared public checker
-- [docs/telegram-alerting.uk.md](./docs/telegram-alerting.uk.md): Ukrainian Telegram alerting guide
-- [docs/telegram-bot-checker.uk.md](./docs/telegram-bot-checker.uk.md): Ukrainian Telegram checker bot guide
-- [docs/domain-deploy.uk.md](./docs/domain-deploy.uk.md): Ukrainian domain and TLS deployment guide for the public checker
+- [docs/arc-node-install.md](./docs/arc-node-install.md): Arc node installation notes and monitor handoff
+- [docs/production-setup.md](./docs/production-setup.md): production setup guide for the local monitor
+- [docs/deploy-monitor-to-server.md](./docs/deploy-monitor-to-server.md): server deployment guide
+- [docs/public-node-checker.md](./docs/public-node-checker.md): public checker deployment and usage guide
+- [docs/public-node-exposure.md](./docs/public-node-exposure.md): guide for making a node reachable from a shared public checker
+- [docs/telegram-alerting.md](./docs/telegram-alerting.md): Telegram alerting guide
+- [docs/telegram-bot-checker.md](./docs/telegram-bot-checker.md): Telegram checker bot guide
+- [docs/domain-deploy.md](./docs/domain-deploy.md): domain and TLS deployment guide for the public checker
 - [docs/arc-contribution-pr-draft.md](./docs/arc-contribution-pr-draft.md): English PR draft for proposing this contribution upstream
+- [docs/community-post-draft.md](./docs/community-post-draft.md): English community post draft for sharing the public checker
 - [deploy/systemd/arc-health.service](./deploy/systemd/arc-health.service): example systemd service
 - [deploy/systemd/arc-health.timer](./deploy/systemd/arc-health.timer): example systemd timer
 - [deploy/systemd/arc-health-web.service](./deploy/systemd/arc-health-web.service): example systemd service for the public checker UI

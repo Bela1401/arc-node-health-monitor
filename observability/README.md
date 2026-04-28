@@ -237,7 +237,7 @@ The repository now includes a starter Alertmanager Telegram receiver config:
 
 And the deployment guide:
 
-- [../docs/telegram-alerting.uk.md](../docs/telegram-alerting.uk.md)
+- [../docs/telegram-alerting.md](../docs/telegram-alerting.md)
 
 ## Confirmed vs Template Pieces
 

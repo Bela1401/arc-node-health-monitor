@@ -3,3 +3,4 @@ __pycache__/
 .state/
 runtime/
 *.prom
+*.tar.gz
