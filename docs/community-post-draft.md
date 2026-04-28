@@ -42,7 +42,7 @@ This can help operators quickly answer:
 - Is my RPC reachable from the public internet?
 - Is my node reporting the expected Arc Testnet chain ID?
 - Are my metrics endpoints reachable?
-- Are the required public ports open?
+- Are the intended public ports open?
 - If something is wrong, what should I check first?
 
 It is also useful for Discord support because the UI can copy a clean summary that includes the target, overall status, RPC status, block number, metrics status, issue, and suggested fix.
@@ -55,6 +55,11 @@ Operators who want their node to be visible to a shared public checker can expos
 
 ```bash
 ufw allow 8545/tcp
+```
+
+For metrics visibility, they can optionally expose:
+
+```bash
 ufw allow 9001/tcp
 ufw allow 29000/tcp
 ```

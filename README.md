@@ -15,8 +15,17 @@ The monitor is built around facts that are currently documented for Arc full nod
 
 - Arc nodes expose a local JSON-RPC endpoint.
 - Arc nodes run an Execution Layer (Reth-based) and a Consensus Layer (Malachite-based).
+- Arc Testnet nodes currently use chain ID `5042002`.
+- Official Arc node examples bind RPC and metrics to `127.0.0.1` by default.
 
 This project deliberately avoids assuming undocumented Arc-native Prometheus metric names. The bundled observability assets depend on derived metrics emitted by this CLI, then leave room for operators to add client-native panels if their deployment exposes them.
+
+Current official baseline checked on 2026-04-28:
+
+- Arc is in testnet and the node software is alpha.
+- The official Arc node repository lists Arc Testnet version `v0.6.0`.
+- Documented node ports include `8545` for EL JSON-RPC, `9001` for EL metrics, `29000` for CL metrics, `31000` for CL RPC, and `8551` for Engine API in RPC mode.
+- `8551` must not be exposed to the public internet.
 
 ## Quick Start
 
@@ -35,6 +44,7 @@ For production setup, public checker deployment, and contribution notes, see:
 - [docs/public-node-checker.md](./docs/public-node-checker.md)
 - [docs/public-node-exposure.md](./docs/public-node-exposure.md)
 - [docs/domain-deploy.md](./docs/domain-deploy.md)
+- [docs/upstream-contribution-plan.md](./docs/upstream-contribution-plan.md)
 - [docs/arc-contribution-pr-draft.md](./docs/arc-contribution-pr-draft.md)
 - [docs/community-post-draft.md](./docs/community-post-draft.md)
 
@@ -149,7 +159,16 @@ This lets another operator use the shared checker **without installing this proj
 
 Important: the shared checker can only see endpoints that are publicly reachable from the internet. If an operator keeps RPC or metrics bound to `127.0.0.1`, the public checker will show those endpoints as unreachable even if the local node is healthy.
 
-To make a node visible to the public checker, operators may expose:
+The official Arc node examples keep these endpoints local. Public exposure is optional and should be an explicit operator decision.
+
+For a basic public check, an operator may expose only RPC:
+
+```bash
+ufw allow 8545/tcp
+ufw status
+```
+
+For a fuller public check, an operator may also expose metrics:
 
 ```bash
 ufw allow 8545/tcp
@@ -168,15 +187,15 @@ Expected public-checkable state:
 
 ```text
 0.0.0.0:8545
-0.0.0.0:9001
-0.0.0.0:29000
+0.0.0.0:9001    optional metrics exposure
+0.0.0.0:29000   optional metrics exposure
 127.0.0.1:8551
 ```
 
-Never expose `8551`. It is the Engine API and should stay private.
+Never expose `8551`. It is the Engine API and should stay private. For public RPC or public metrics, use firewall rules, allowlists, rate limits, or reverse proxy protection where appropriate.
 
 See [docs/public-node-checker.md](./docs/public-node-checker.md) for deployment notes.
-See [docs/public-node-exposure.md](./docs/public-node-exposure.md) for what other node operators must expose if they want to be checkable from a shared public site.
+See [docs/public-node-exposure.md](./docs/public-node-exposure.md) for what other node operators may expose if they want to be checkable from a shared public site.
 See [docs/domain-deploy.md](./docs/domain-deploy.md) for moving the checker from an IP to a TLS-enabled domain.
 
 ## Telegram Checker Bot
@@ -301,6 +320,7 @@ Run the monitor every 30 to 60 seconds with your scheduler of choice. Keep the P
 - [docs/telegram-alerting.md](./docs/telegram-alerting.md): Telegram alerting guide
 - [docs/telegram-bot-checker.md](./docs/telegram-bot-checker.md): Telegram checker bot guide
 - [docs/domain-deploy.md](./docs/domain-deploy.md): domain and TLS deployment guide for the public checker
+- [docs/upstream-contribution-plan.md](./docs/upstream-contribution-plan.md): recommended publishing and upstream contribution path
 - [docs/arc-contribution-pr-draft.md](./docs/arc-contribution-pr-draft.md): English PR draft for proposing this contribution upstream
 - [docs/community-post-draft.md](./docs/community-post-draft.md): English community post draft for sharing the public checker
 - [deploy/systemd/arc-health.service](./deploy/systemd/arc-health.service): example systemd service
@@ -315,7 +335,15 @@ Run the monitor every 30 to 60 seconds with your scheduler of choice. Keep the P
 ## References
 
 - Arc docs home: https://docs.arc.network/
-- Arc chain overview: https://docs.arc.network/arc-chain
+- Arc overview: https://docs.arc.network/arc/concepts/welcome-to-arc
 - Arc node overview: https://docs.arc.network/arc/concepts/running-a-node
 - Arc architecture: https://docs.arc.network/arc/concepts/system-overview
 - Arc connectivity reference: https://docs.arc.network/arc/references/connect-to-arc
+- Arc node requirements: https://docs.arc.network/arc/references/node-requirements
+- Run an Arc node: https://docs.arc.network/arc/tutorials/run-an-arc-node
+- Monitoring an Arc node: https://docs.arc.network/arc/tutorials/monitor-a-node
+- Official Arc node repository: https://github.com/circlefin/arc-node
+
+## License
+
+MIT. See [LICENSE](./LICENSE).

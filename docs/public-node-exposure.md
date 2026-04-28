@@ -6,15 +6,20 @@ The goal is to let an operator enter a public IP or hostname and get a clear sta
 
 ## Short Answer
 
-Expose these ports if you want a full public check:
+Expose only this port if you want a basic public RPC check:
 
 ```text
 8545/tcp   RPC
+```
+
+Expose these additional ports only if you intentionally want a full public metrics check:
+
+```text
 9001/tcp   execution metrics
 29000/tcp  consensus metrics
 ```
 
-Expose only `8545/tcp` if you want RPC-only checks.
+The official Arc node examples bind RPC and metrics to `127.0.0.1` by default. Keeping endpoints private is a valid and safer operator choice.
 
 Never expose:
 
@@ -74,14 +79,14 @@ If you see:
 127.0.0.1:29000
 ```
 
-then a shared public checker cannot reach those endpoints.
+then a shared public checker cannot reach those endpoints. That can be perfectly healthy for a private/local monitoring setup.
 
-For a full public check, the public endpoints need to listen on:
+For a full public check, the operator must intentionally bind the public endpoints on:
 
 ```text
 0.0.0.0:8545
-0.0.0.0:9001
-0.0.0.0:29000
+0.0.0.0:9001    optional metrics exposure
+0.0.0.0:29000   optional metrics exposure
 ```
 
 Keep sensitive/internal endpoints local:
@@ -95,6 +100,15 @@ Keep sensitive/internal endpoints local:
 
 ### UFW
 
+RPC-only:
+
+```bash
+ufw allow 8545/tcp
+ufw status
+```
+
+RPC plus public metrics:
+
 ```bash
 ufw allow 8545/tcp
 ufw allow 9001/tcp
@@ -102,18 +116,17 @@ ufw allow 29000/tcp
 ufw status
 ```
 
-RPC only:
-
-```bash
-ufw allow 8545/tcp
-ufw status
-```
-
 If `ufw status` shows `inactive`, also check your VPS or cloud provider firewall.
 
 ## Docker Port Mapping
 
-For Docker:
+RPC-only:
+
+```bash
+-p 8545:8545
+```
+
+RPC plus public metrics:
 
 ```bash
 -p 8545:8545
@@ -153,7 +166,9 @@ cp /etc/systemd/system/arc-execution.service /etc/systemd/system/arc-execution.s
 cp /etc/systemd/system/arc-consensus.service /etc/systemd/system/arc-consensus.service.backup.$(date +%Y%m%d-%H%M%S)
 ```
 
-Typical public-check changes:
+Typical public-check changes.
+
+Review the generated service files before changing them. These examples assume the official systemd service names and flags:
 
 ```bash
 sed -i 's/--http.addr 127.0.0.1/--http.addr 0.0.0.0/' /etc/systemd/system/arc-execution.service
@@ -181,8 +196,8 @@ Expected safe state:
 
 ```text
 0.0.0.0:8545
-0.0.0.0:9001
-0.0.0.0:29000
+0.0.0.0:9001    optional metrics exposure
+0.0.0.0:29000   optional metrics exposure
 127.0.0.1:8551
 127.0.0.1:31000
 ```
@@ -211,9 +226,9 @@ Large metrics responses are normal. The public checker samples a bounded prefix 
 - RPC is reachable
 - latest block was returned
 - chain ID matches Arc Testnet
-- execution metrics are reachable
-- consensus metrics are reachable
-- ports `8545`, `9001`, and `29000` are open
+- execution metrics are reachable if exposed
+- consensus metrics are reachable if exposed
+- public ports match the operator's intended exposure
 
 ### Warning
 

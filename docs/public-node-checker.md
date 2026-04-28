@@ -76,21 +76,32 @@ Starter files:
 
 The shared checker can only see endpoints that are publicly reachable from the checker server.
 
-Minimum:
+Official Arc node examples bind RPC and metrics to `127.0.0.1` by default. That is the safer local-monitoring posture. Public exposure is optional and should be an explicit operator decision.
+
+Basic public check:
 
 ```text
 8545/tcp  Arc execution JSON-RPC
 ```
 
-Full check:
+Full public check, if the operator intentionally wants public metrics visibility:
 
 ```text
 8545/tcp   Arc execution JSON-RPC
-9001/tcp   Execution metrics
-29000/tcp  Consensus metrics
+9001/tcp   Execution metrics, optional
+29000/tcp  Consensus metrics, optional
 ```
 
 ### UFW
+
+RPC-only:
+
+```bash
+ufw allow 8545/tcp
+ufw status
+```
+
+RPC plus public metrics:
 
 ```bash
 ufw allow 8545/tcp
@@ -99,14 +110,17 @@ ufw allow 29000/tcp
 ufw status
 ```
 
-RPC-only mode:
-
-```bash
-ufw allow 8545/tcp
-ufw status
-```
+If `ufw status` is `inactive`, also check the VPS or cloud provider firewall.
 
 ### Docker Ports
+
+RPC-only:
+
+```bash
+-p 8545:8545
+```
+
+RPC plus public metrics:
 
 ```bash
 -p 8545:8545
@@ -126,13 +140,15 @@ Public-checkable state:
 
 ```text
 0.0.0.0:8545
-0.0.0.0:9001
-0.0.0.0:29000
+0.0.0.0:9001    optional metrics exposure
+0.0.0.0:29000   optional metrics exposure
 127.0.0.1:8551
 127.0.0.1:31000
 ```
 
-Example changes if an operator intentionally wants public RPC and metrics:
+Example changes if an operator intentionally wants public RPC and metrics.
+
+Review the service files first. Do not run these commands blindly if your service names, paths, or flags differ from the official examples:
 
 ```bash
 cp /etc/systemd/system/arc-execution.service /etc/systemd/system/arc-execution.service.backup.$(date +%Y%m%d-%H%M%S)
@@ -181,6 +197,7 @@ For public RPC, consider:
 - provider firewall rules or allowlists
 - reverse proxy protection
 - log monitoring after opening endpoints
+- closing public metrics ports again after testing if they are not meant to stay public
 
 ## Result Meanings
 
@@ -190,7 +207,7 @@ RPC, execution metrics, consensus metrics, and public ports are reachable.
 
 ### Warning
 
-RPC is reachable, but one or more metrics endpoints are private, unavailable, or returning an unexpected format. This can be acceptable if the operator intentionally keeps metrics private.
+RPC is reachable, but one or more metrics endpoints are private, unavailable, or returning an unexpected format. This can be acceptable if the operator intentionally keeps metrics private. In that case, use the local CLI monitor or private Prometheus for full observability.
 
 ### Critical
 

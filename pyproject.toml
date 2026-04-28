@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
-  { name = "Codex" }
+  { name = "Arc Node Health Monitor contributors" }
 ]
 dependencies = []
 

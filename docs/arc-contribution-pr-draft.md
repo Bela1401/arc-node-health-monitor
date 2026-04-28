@@ -1,10 +1,31 @@
-# PR Draft: Arc Public Node Checker + Operator Observability Pack
+# Contribution Draft: Arc Public Node Checker + Operator Observability Pack
 
-## Suggested PR title
+## Recommended Publishing Path
 
-Add a public Arc node checker, Grafana/Prometheus starter pack, and Telegram operator alerting guides
+Based on the current official `circlefin/arc-node` repository structure, this should start as a standalone community tooling repository plus a compact upstream issue or discussion.
 
-## Suggested PR summary
+Why:
+
+- the official repository already has a focused docs PR open for single-host monitoring;
+- this project includes a full external tool, public website, Telegram bot, and observability assets, which is larger than a normal docs-only PR;
+- the official `CONTRIBUTING.md` is currently focused mostly on repository development and protobuf checks, not third-party tool import;
+- security-sensitive public probing deserves maintainer review before any official link is added.
+
+If maintainers want it upstream later, split the contribution into smaller PRs.
+
+## Suggested Standalone Repo Title
+
+Arc Node Public Checker and Health Monitor
+
+## Suggested Upstream Issue Title
+
+Community tool: public Arc node checker and operator health monitor
+
+## Suggested Smaller Upstream PR Title
+
+docs: reference public Arc node checker and operator health monitor
+
+## Suggested Upstream Issue Summary
 
 This contribution adds an operator-focused Arc node monitoring toolkit that can be used in two ways:
 
@@ -22,6 +43,8 @@ The project includes:
 - a self-hostable Telegram checker bot
 - deployment and operator documentation
 
+The public checker is already deployable as a standalone community resource. It should not be treated as part of Arc protocol behavior.
+
 ## Why this is useful for the Arc ecosystem
 
 - Gives node operators a practical observability baseline immediately
@@ -36,7 +59,8 @@ The project includes:
 - The checker runs with request timeouts, no redirect-following, and bounded metrics reads
 - Large Prometheus `/metrics` responses are handled by sampling a bounded prefix and marking the response as truncated, not by downloading unbounded data
 - The docs explicitly warn against exposing the Engine API (`8551`) to the public internet
-- The docs explain that operators must expose public RPC and optional public metrics if they want to be visible from the shared checker
+- The docs explain that operators must intentionally expose public RPC if they want to be visible from the shared checker
+- Public metrics exposure is documented as optional, not required
 
 ## What is based on documented Arc behavior
 
@@ -45,16 +69,22 @@ This contribution is built around current official Arc documentation:
 - Arc nodes expose a local JSON-RPC endpoint
 - Arc nodes run separate Execution Layer and Consensus Layer processes
 - Arc node metrics are exposed via Prometheus-compatible endpoints when metrics are enabled
+- Official examples bind RPC and metrics to `127.0.0.1` by default
+- Arc Testnet current documented version is `v0.6.0`
 - Default documented Arc ports include:
   - `8545` for EL JSON-RPC
+  - `8551` for Engine API in RPC mode
   - `9001` for EL metrics
   - `29000` for CL metrics
+  - `31000` for CL RPC
 
 References:
 
 - https://docs.arc.network/arc/tutorials/run-an-arc-node
 - https://docs.arc.network/arc/tutorials/monitor-a-node
 - https://docs.arc.network/arc/references/node-requirements
+- https://docs.arc.network/arc/references/connect-to-arc
+- https://github.com/circlefin/arc-node
 
 ## Included files
 
@@ -107,6 +137,7 @@ This is best reviewed as:
 - operator tooling
 - node observability starter pack
 - community support infrastructure
+- public remote checker for intentionally exposed public endpoints
 
 It does not change Arc protocol behavior. It packages operator workflows and diagnostics into a reusable contribution.
 
@@ -114,17 +145,28 @@ It does not change Arc protocol behavior. It packages operator workflows and dia
 
 Based on currently visible official sources, the safest contribution path is:
 
-1. Open an issue or discussion around operator observability and public-node verification
-2. Ask maintainers whether they prefer:
-   - a PR to the public `arc-node` repository
-   - a docs-only contribution in the Arc documentation source repository
-   - or a separate examples / tooling repository
+1. Publish this repository as a standalone community tool.
+2. Open an issue or discussion around operator observability and public-node verification.
+3. Ask maintainers whether they want a small docs reference after reviewing the public checker security model.
+4. Avoid duplicating the existing single-host monitoring PR. Position this project as complementary:
+   - local CLI derived metrics;
+   - remote public checker;
+   - Telegram checker bot;
+   - public exposure guide;
+   - reusable Grafana/Prometheus starter assets.
 
-If the docs source repo is not publicly discoverable, start by sharing this as:
+Ask maintainers whether they prefer:
 
-- a GitHub issue
-- a Discord technical contribution post
-- or a standalone repo the Arc team can review and link
+- a standalone community repo only;
+- a short reference from official docs;
+- a docs-only PR in `circlefin/arc-node`;
+- or a separate examples / tooling repository.
+
+If a docs PR is requested, keep it small. Suggested scope:
+
+- one Markdown file describing the external community tool;
+- one link from a relevant monitoring/operator docs page;
+- no protocol code changes.
 
 ## If maintainers prefer a smaller first PR
 
